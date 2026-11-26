@@ -6,6 +6,7 @@ FONTS = ["DejaVu Sans", "Noto Sans", "Noto Serif", "Noto Sans Devanagari", "Deja
 
 # Sizes are in pixels of the 1080x1920 frame.
 DEFAULTS = {
+    "enabled": True,  # off = no text burned into the video at all
     "font": "DejaVu Sans",
     "size": 82,
     "bold": True,
@@ -29,7 +30,7 @@ DEFAULTS = {
 
 # name: (kind, min, max)
 FIELDS = {
-    "font": ("font", None, None), "size": ("int", 30, 180), "bold": ("bool", None, None),
+    "enabled": ("bool", None, None), "font": ("font", None, None), "size": ("int", 30, 180), "bold": ("bool", None, None),
     "uppercase": ("bool", None, None), "words_per_line": ("int", 1, 8), "text_color": ("color", None, None),
     "highlight": ("bool", None, None), "highlight_color": ("color", None, None),
     "outline_color": ("color", None, None), "outline": ("int", 0, 20), "shadow": ("int", 0, 20),

@@ -106,3 +106,13 @@ def test_rerender_captions_reuses_clips(config, claude, http, staff, monkeypatch
     ass = next((tasks.workdir(video)).glob("assembly_r*/captions.ass"), None)
     if ass:  # the work folder is cleaned after approval is requested; when kept, it has the new style
         assert ",130," in ass.read_text()
+
+
+def test_subtitles_can_be_turned_off(tmp_path, staff):
+    ass = media.write_ass(tmp_path / "c.ass", [(0, 1, "hi")], [(0, 1, "Title")], {"enabled": False})
+    assert "Dialogue:" not in ass.read_text()
+    data = style_post()
+    data.pop("enabled")  # unticked
+    staff.post("/settings/", {**data, "tab": "subtitles"})
+    assert captions.clean(ChannelConfig.get().caption_style)["enabled"] is False
+    assert 'id="s-on"' in staff.get("/settings/?tab=subtitles").content.decode()

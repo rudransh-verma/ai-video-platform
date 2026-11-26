@@ -234,6 +234,8 @@ Style: Title,{style["font"]},64,&H0000E5FF,&H0000E5FF,&H00000000,&H64000000,-1,0
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
     lines = [header]
+    if not style["enabled"]:  # subtitles turned off: no captions and no scene titles
+        overlays, words = [], []
     for s, e, text in overlays:
         if text:
             lines.append(f"Dialogue: 0,{_ass_time(s)},{_ass_time(e)},Title,,0,0,0,,{_ass_escape(text.upper())}\n")

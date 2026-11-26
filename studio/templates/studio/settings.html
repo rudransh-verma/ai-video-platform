@@ -93,7 +93,10 @@
     <strong>Subtitle style</strong>
     <div class="muted">Changes show in the preview right away. Press <em>Exact preview</em> to see a frame drawn by the
       same engine that burns captions into your videos, then save.</div>
-    <div class="ctl">
+    <div class="field check" style="margin-top:12px"><input type="checkbox" id="s-on" name="enabled" {% if style.enabled %}checked{% endif %}>
+      <label for="s-on">Show subtitles</label>
+      <div class="help">Untick for videos with no text on screen (no captions and no scene titles).</div></div>
+    <div class="ctl" id="sub-controls">
       <h4>Text</h4>
       <div class="field"><label for="s-font">Font</label>
         <select id="s-font" name="font">{% for f in fonts %}<option value="{{ f }}" {% if f == style.font %}selected{% endif %}>{{ f }}</option>{% endfor %}</select></div>
@@ -215,6 +218,8 @@
       line.style.textShadow = shadow;
     }
     cap.replaceChildren(line);
+    cap.style.display = v('enabled') ? '' : 'none';
+    document.getElementById('sub-controls').style.opacity = v('enabled') ? '' : '0.45';
     document.querySelectorAll('.val').forEach(function (el) {
       var name = el.dataset.for, val = v(name);
       el.textContent = name === 'position' ? val + '%' : (name.indexOf('opacity') > -1 ? Math.round(val * 100) + '%' : val);

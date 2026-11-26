@@ -216,7 +216,7 @@ Check Google's current Veo prices and set `Veo $ per second` under API keys → 
 
 ## Subtitle style
 
-Settings → **Subtitles** sets how the burned-in captions look: font, size, colours, the colour of
+Settings → **Subtitles** turns burned-in text on or off (*Show subtitles*) and sets how the captions look: font, size, colours, the colour of
 the word being spoken, outline, shadow, a background box, height from the bottom, side margins,
 words at a time and capitals. The preview on the right updates as you drag, over a clip from your
 latest video, in English, Hinglish or Hindi sample text. **Exact preview** draws one frame with the

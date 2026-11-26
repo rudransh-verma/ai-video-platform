@@ -8,12 +8,13 @@ from django.shortcuts import redirect, render
 
 from studio import conf
 from studio.conf import SECTIONS, SPECS, cfg
-from studio.models import ChannelConfig, ContentTheme
+from studio.models import Character, ChannelConfig, ContentTheme
 
 WEEKDAYS = [(str(i), d) for i, d in enumerate(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"])]
 
 CHANNEL_GROUPS = [
     ("Channel", ["name", "niche", "audience", "tone", "language", "enabled"]),
+    ("Format", ["content_format", "skit_seconds", "skit_language", "skit_audio", "caption_script", "skit_keyframes"]),
     ("Look and length", ["style", "visual_style", "target_seconds", "scene_count", "provider_order", "music_volume"]),
     ("Voice", ["elevenlabs_voice_id", "voice_speed", "voice_stability", "voice_similarity", "voice_style",
                "voice_speaker_boost"]),
@@ -48,6 +49,9 @@ class ChannelForm(forms.ModelForm):
             "voice_speaker_boost": "Speaker boost", "enabled": "Make videos on schedule",
             "min_script_score": "Minimum script score", "min_frame_score": "Minimum clip score",
             "target_seconds": "Target length (seconds)", "scene_count": "Number of scenes",
+            "content_format": "Video format", "skit_seconds": "Skit length (seconds)",
+            "skit_language": "Dialogue language", "skit_audio": "Skit voices", "caption_script": "Skit captions",
+            "skit_keyframes": "Draw a first frame for each scene",
         }
 
     def __init__(self, *args, **kwargs):
@@ -146,6 +150,73 @@ class KeysForm(forms.Form):
         return changed
 
 
+class CharacterForm(forms.ModelForm):
+    image = forms.FileField(required=False, label="Reference picture",
+                            help_text="Upload a picture (PNG/JPG/WebP), or save and press Draw picture to have one made.")
+
+    class Meta:
+        model = Character
+        fields = ["name", "kind", "look", "personality", "voice_id", "active"]
+        widgets = {"look": forms.Textarea(attrs={"rows": 3}), "personality": forms.Textarea(attrs={"rows": 3})}
+        labels = {"kind": "What they are", "look": "Look", "voice_id": "ElevenLabs voice ID"}
+
+    def clean_image(self):
+        upload = self.cleaned_data.get("image")
+        if not upload:
+            return None
+        if upload.size > 10 * 1024 * 1024:
+            raise forms.ValidationError("Pictures up to 10 MB, please.")
+        try:
+            return to_png(upload.read())
+        except ValueError:
+            raise forms.ValidationError("That file isn't a picture I can read. Try a PNG or JPG.") from None
+
+
+def to_png(data: bytes) -> bytes:
+    """Any picture to a PNG no bigger than 1536 px (what the video models expect), using ffmpeg."""
+    import subprocess
+
+    proc = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", "pipe:0", "-frames:v", "1",
+                           "-vf", "scale='min(1536,iw)':-2", "-f", "image2", "-c:v", "png", "pipe:1"],
+                          input=data, capture_output=True)
+    if proc.returncode != 0 or not proc.stdout:
+        raise ValueError("not an image")
+    return proc.stdout
+
+
+def _store_character_image(character, png: bytes):
+    from studio.services import storage
+
+    character.image_key = storage.upload_bytes(png, f"characters/{character.pk}.png", "image/png")
+    character.save(update_fields=["image_key"])
+
+
+def _characters_post(request):
+    from studio.services import images
+
+    action = request.POST.get("action", "save")
+    character = Character.objects.filter(pk=request.POST.get("id") or None).first()
+    if action == "delete" and character:
+        character.delete()
+        messages.success(request, f"Deleted {character.name}.")
+        return redirect(f"{request.path}?tab=characters"), None
+    if action == "draw" and character:
+        try:
+            _store_character_image(character, images.character_portrait(character))
+            messages.success(request, f"Drew a new picture of {character.name}. Not right? Edit the look and draw again.")
+        except Exception as e:  # noqa: BLE001
+            messages.error(request, f"Couldn't draw the picture: {e}")
+        return redirect(f"{request.path}?tab=characters&char={character.pk}"), None
+    form = CharacterForm(request.POST, request.FILES, instance=character)
+    if not form.is_valid():
+        return None, form
+    character = form.save()
+    if form.cleaned_data.get("image"):
+        _store_character_image(character, form.cleaned_data["image"])
+    messages.success(request, f"Saved {character.name}.")
+    return redirect(f"{request.path}?tab=characters&char={character.pk}"), None
+
+
 ThemeFormSet = modelformset_factory(ContentTheme, fields=["title", "description", "weight", "active"], extra=2,
                                     can_delete=True,
                                     widgets={"description": forms.Textarea(attrs={"rows": 1})})
@@ -177,6 +248,10 @@ def settings_view(request):
                 themes.save()
                 messages.success(request, "Topics saved.")
                 return redirect(f"{request.path}?tab=themes")
+        elif tab == "characters":
+            response, char_form = _characters_post(request)
+            if response:
+                return response
         elif tab == "webhook":
             _connect_webhook(request)
             return redirect(f"{request.path}?tab=keys")
@@ -184,6 +259,8 @@ def settings_view(request):
     keys = locals().get("keys") or KeysForm()
     themes = locals().get("themes") or ThemeFormSet(queryset=ContentTheme.objects.order_by("id"))
     groups = [(title, [form[f] for f in names]) for title, names in CHANNEL_GROUPS]
+    editing = Character.objects.filter(pk=request.GET.get("char") or None).first()
+    char_form = locals().get("char_form") or CharacterForm(instance=editing)
     checks = None
     if tab == "status":
         from studio.services.health import run_checks
@@ -191,7 +268,8 @@ def settings_view(request):
         checks = run_checks()
     return render(request, "studio/settings.html", {
         "tab": tab, "form": form, "groups": groups, "keys": keys, "themes": themes, "checks": checks,
-        "time_zone": settings.TIME_ZONE,
+        "time_zone": settings.TIME_ZONE, "characters": Character.objects.all(), "char_form": char_form,
+        "editing": char_form.instance if char_form.instance.pk else None, "skit_on": config.content_format == "skit",
     })
 
 

@@ -27,7 +27,7 @@ class PixabayProvider(VideoProvider):
                   "per_page": 30, "order": "popular"}
         return check_response(requests.get(URL, params=params, timeout=30), "pixabay").get("hits", [])
 
-    def submit(self, prompt, seconds, query=""):
+    def submit(self, prompt, seconds, query="", image=None):
         query = query or " ".join(prompt.split()[:4])
         hits = self._search(query)
         if not hits and len(query.split()) > 1:  # broaden: drop the last word

@@ -48,6 +48,20 @@ def download(key: str, local_path) -> Path:
     return local_path
 
 
+def upload_bytes(data: bytes, key: str, content_type: str = "application/octet-stream") -> str:
+    if cfg.STORAGE_BACKEND == "local":
+        _local_path(key).write_bytes(data)
+    else:
+        _s3().put_object(Bucket=cfg.S3_BUCKET, Key=key, Body=data, ContentType=content_type)
+    return key
+
+
+def read_bytes(key: str) -> bytes:
+    if cfg.STORAGE_BACKEND == "local":
+        return _local_path(key).read_bytes()
+    return _s3().get_object(Bucket=cfg.S3_BUCKET, Key=key)["Body"].read()
+
+
 def public_url(key: str) -> str:
     if cfg.STORAGE_PUBLIC_BASE_URL:
         return f"{cfg.STORAGE_PUBLIC_BASE_URL}/{key}"

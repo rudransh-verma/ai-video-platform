@@ -20,7 +20,7 @@ class PexelsProvider(VideoProvider):
     def cost(self, seconds):
         return 0.0
 
-    def submit(self, prompt, seconds, query=""):
+    def submit(self, prompt, seconds, query="", image=None):
         params = {"query": query or prompt[:60], "orientation": "portrait", "per_page": 15, "size": "medium"}
         data = check_response(requests.get("https://api.pexels.com/videos/search", params=params,
                                            headers={"Authorization": cfg.PEXELS_API_KEY}, timeout=30), "pexels")

@@ -2,7 +2,7 @@ from django.contrib import admin, messages
 from django.utils.html import format_html
 
 from studio import tasks
-from studio.models import ChannelConfig, ContentTheme, CostEntry, Scene, Video
+from studio.models import Character, ChannelConfig, ContentTheme, CostEntry, Scene, Video
 
 
 @admin.register(ChannelConfig)
@@ -11,6 +11,8 @@ class ChannelConfigAdmin(admin.ModelAdmin):
         ("Channel", {"fields": ("name", "niche", "audience", "tone", "language", "enabled")}),
         ("Look and length", {"fields": ("style", "visual_style", "target_seconds", "scene_count", "provider_order",
                                          "elevenlabs_voice_id", "music_volume")}),
+        ("Format", {"fields": ("content_format", "skit_seconds", "skit_language", "skit_audio", "caption_script",
+                                "skit_keyframes")}),
         ("Caption", {"fields": ("caption_footer", "base_hashtags")}),
         ("Quality gates", {"fields": ("min_script_score", "min_frame_score")}),
         ("Money and approval", {"fields": ("per_video_cap_usd", "weekly_cap_usd", "auto_approve_hours")}),
@@ -21,6 +23,12 @@ class ChannelConfigAdmin(admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None):
         return False
+
+
+@admin.register(Character)
+class CharacterAdmin(admin.ModelAdmin):
+    list_display = ("name", "kind", "voice_id", "active")
+    list_editable = ("active",)
 
 
 @admin.register(ContentTheme)

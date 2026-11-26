@@ -1,4 +1,6 @@
 """Google Veo through the Gemini API (long-running operation)."""
+import base64
+
 import requests
 from django.conf import settings
 
@@ -12,6 +14,7 @@ BASE = "https://generativelanguage.googleapis.com/v1beta"
 class VeoProvider(VideoProvider):
     name = "veo"
     durations = (4, 6, 8)
+    supports_image = True
 
     def is_configured(self):
         return bool(cfg.VEO_API_KEY)
@@ -19,11 +22,15 @@ class VeoProvider(VideoProvider):
     def _headers(self):
         return {"x-goog-api-key": cfg.VEO_API_KEY, "Content-Type": "application/json"}
 
-    def submit(self, prompt, seconds, query=""):
+    def submit(self, prompt, seconds, query="", image=None):
+        instance = {"prompt": prompt}
+        if image:
+            instance["image"] = {"bytesBase64Encoded": base64.b64encode(image).decode(), "mimeType": "image/png"}
         body = {
-            "instances": [{"prompt": prompt}],
+            "instances": [instance],
             "parameters": {"aspectRatio": "9:16", "durationSeconds": self.pick_duration(seconds),
-                           "personGeneration": "allow_adult"},
+                           "resolution": cfg.VEO_RESOLUTION or "720p",
+                           "personGeneration": "allow_adult" if image else "allow_all"},
         }
         resp = requests.post(f"{BASE}/models/{cfg.VEO_MODEL}:predictLongRunning", json=body,
                              headers=self._headers(), timeout=60)

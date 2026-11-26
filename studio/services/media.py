@@ -171,6 +171,33 @@ def caption_events(alignment: dict, words_per_line: int = 3) -> list[tuple[float
     return events
 
 
+def line_caption_events(lines: list[dict], script: str = "hinglish", words_per_line: int = 3) -> list:
+    """Captions for skit dialogue. lines: [{start, end, roman, devanagari, words?}].
+    Devanagari uses the voice's word timings when there are any; Hinglish spreads the Roman text over the
+    time the line is spoken (the voice reads Devanagari, so its timings don't match Roman words)."""
+    events = []
+    for line in lines:
+        start, end = float(line["start"]), float(line["end"])
+        if script == "devanagari" and line.get("words"):
+            words = line["words"]
+            for i in range(0, len(words), words_per_line):
+                group = words[i:i + words_per_line]
+                events.append((group[0][0], group[-1][1], " ".join(w[2] for w in group)))
+            continue
+        text = line.get("devanagari" if script == "devanagari" else "roman") or line.get("roman") or ""
+        words = text.split()
+        if not words:
+            continue
+        chunks = [" ".join(words[i:i + words_per_line]) for i in range(0, len(words), words_per_line)]
+        total = sum(len(c) for c in chunks) or 1
+        t = start
+        for c in chunks:
+            d = (end - start) * len(c) / total
+            events.append((t, t + d, c))
+            t += d
+    return events
+
+
 def _ass_time(t: float) -> str:
     t = max(0.0, t)
     h, rem = divmod(t, 3600)
@@ -182,7 +209,7 @@ def _ass_escape(text: str) -> str:
     return text.replace("\\", "").replace("{", "(").replace("}", ")").replace("\n", " ")
 
 
-def write_ass(path: Path, captions, overlays) -> Path:
+def write_ass(path: Path, captions, overlays, font: str = "DejaVu Sans", upper: bool = True) -> Path:
     """captions: [(start, end, text)] spoken words; overlays: [(start, end, text)] scene titles."""
     header = f"""[Script Info]
 ScriptType: v4.00+
@@ -192,7 +219,7 @@ WrapStyle: 0
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Caption,DejaVu Sans,82,&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,6,2,2,80,80,520,1
+Style: Caption,{font},82,&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,6,2,2,80,80,520,1
 Style: Title,DejaVu Sans,64,&H0000E5FF,&H0000E5FF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,5,2,8,80,80,260,1
 
 [Events]
@@ -203,20 +230,28 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         if text:
             lines.append(f"Dialogue: 0,{_ass_time(s)},{_ass_time(e)},Title,,0,0,0,,{_ass_escape(text.upper())}\n")
     for s, e, text in captions:
-        lines.append(f"Dialogue: 1,{_ass_time(s)},{_ass_time(e)},Caption,,0,0,0,,{_ass_escape(text.upper())}\n")
+        lines.append(f"Dialogue: 1,{_ass_time(s)},{_ass_time(e)},Caption,,0,0,0,,{_ass_escape(text.upper() if upper else text)}\n")
     path.write_text("".join(lines), encoding="utf-8")
     return path
 
 
 # ---------------------------------------------------------------- assembly
 
-def normalize_clip(src: Path, dest: Path, seconds: float) -> Path:
-    """Scale/crop to 1080x1920 @30fps, loop if short, cut to exactly `seconds`, drop source audio."""
-    run([
-        "ffmpeg", "-y", "-loglevel", "error", "-stream_loop", "-1", "-i", str(src), "-t", f"{seconds:.3f}",
-        "-vf", f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps={FPS},setsar=1",
-        "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", str(dest),
-    ])
+def normalize_clip(src: Path, dest: Path, seconds: float, keep_audio: bool = False) -> Path:
+    """Scale/crop to 1080x1920 @30fps, loop if short, cut to exactly `seconds`. Drops the source audio,
+    unless keep_audio, then the clip's own sound is kept (silence if it has none)."""
+    vf = f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps={FPS},setsar=1"
+    cmd = ["ffmpeg", "-y", "-loglevel", "error", "-stream_loop", "-1", "-i", str(src)]
+    if keep_audio:
+        has_audio = probe(src)["has_audio"]
+        if not has_audio:
+            cmd += ["-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo"]
+        cmd += ["-t", f"{seconds:.3f}", "-vf", vf, "-map", "0:v:0", "-map", "0:a:0" if has_audio else "1:a:0",
+                "-af", "apad", "-c:a", "aac", "-b:a", "160k", "-ar", "44100", "-ac", "2"]
+    else:
+        cmd += ["-t", f"{seconds:.3f}", "-vf", vf, "-an"]
+    cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", str(dest)]
+    run(cmd)
     return dest
 
 
@@ -226,10 +261,13 @@ def pick_music() -> Path | None:
     return random.choice(tracks) if tracks else None
 
 
-def assemble(clips: list[Path], durations: list[float], voice: Path, ass: Path, out: Path,
+def assemble(clips: list[Path], durations: list[float], voice: Path | None, ass: Path, out: Path,
              music: Path | None = None, music_volume: float = 0.12) -> Path:
+    """voice=None keeps each clip's own sound (e.g. Veo's generated speech) instead of a voiceover."""
     work = out.parent
-    normalized = [normalize_clip(c, work / f"norm_{i:02d}.mp4", d) for i, (c, d) in enumerate(zip(clips, durations))]
+    keep = voice is None
+    normalized = [normalize_clip(c, work / f"norm_{i:02d}.mp4", d, keep_audio=keep)
+                  for i, (c, d) in enumerate(zip(clips, durations))]
     concat_list = work / "concat.txt"
     concat_list.write_text("".join(f"file '{p.name}'\n" for p in normalized))
     joined = work / "joined.mp4"
@@ -238,14 +276,18 @@ def assemble(clips: list[Path], durations: list[float], voice: Path, ass: Path, 
     total = sum(durations)
     fontsdir = str(Path(settings.FONT_PATH).parent)
     vf = f"subtitles={ass.name}:fontsdir={fontsdir}"
-    cmd = ["ffmpeg", "-y", "-loglevel", "error", "-i", joined.name, "-i", str(voice)]
+    cmd = ["ffmpeg", "-y", "-loglevel", "error", "-i", joined.name]
+    speech = "[0:a]" if keep else "[1:a]"
+    if not keep:
+        cmd += ["-i", str(voice)]
     if music:
         cmd += ["-stream_loop", "-1", "-i", str(music)]
         fade_start = max(0.0, total - 1.5)
-        audio = (f"[1:a]volume=1.0,apad[v];[2:a]volume={music_volume},afade=t=out:st={fade_start:.2f}:d=1.5[m];"
+        audio = (f"{speech}volume=1.0,apad[v];[{1 if keep else 2}:a]volume={music_volume},"
+                 f"afade=t=out:st={fade_start:.2f}:d=1.5[m];"
                  f"[v][m]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[a]")
     else:
-        audio = "[1:a]apad[a]"
+        audio = f"{speech}apad[a]"
     cmd += [
         "-filter_complex", f"[0:v]{vf}[vout];{audio}", "-map", "[vout]", "-map", "[a]", "-t", f"{total:.3f}",
         "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-profile:v", "high", "-pix_fmt", "yuv420p",

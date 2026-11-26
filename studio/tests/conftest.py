@@ -64,11 +64,28 @@ def make_plan(n=3, tag=""):
     )
 
 
+def make_skit(names=("Bholu", "Dadi"), tag=""):
+    a, b = names[0], names[-1]
+    scenes = [
+        llm.SkitScene(visual_prompt=f"{a} the tiger stares at a broken fridge in a small kitchen{tag}", characters=[a],
+                      lines=[llm.SkitLine(character=a, devanagari="ये फ्रिज फिर से बंद हो गया", roman="Ye fridge phir se band ho gaya",
+                                          emotion="annoyed")], seconds=4),
+        llm.SkitScene(visual_prompt=f"{b} walks in holding a ladle{tag}", characters=[a, b],
+                      lines=[llm.SkitLine(character=b, devanagari="बेटा, पहले प्लग तो लगा", roman="Beta, pehle plug toh laga",
+                                          emotion="deadpan"),
+                             llm.SkitLine(character=a, devanagari="ओह", roman="Oh", emotion="embarrassed")], seconds=4),
+    ]
+    return llm.SkitPlan(topic=f"Fridge not working{tag}", title=f"Fridge{tag}", hook="Tiger angry at fridge",
+                        scenes=scenes, caption="Kisne kiya hai ye? 😂", hashtags=["#comedy", "#hindi"])
+
+
 class FakeClaude:
     def __init__(self):
         self.calls = []
         self.frame_scores = []  # pop from front; default 9
         self.revised = None
+        self.skit = None
+        self.revised_skit = None
 
     def parse(self, **kwargs):
         schema = kwargs["output_format"]
@@ -76,6 +93,10 @@ class FakeClaude:
         if schema is llm.ScriptPlan:
             text = json.dumps(kwargs["messages"][0]["content"]) if not isinstance(kwargs["messages"][0]["content"], str) else kwargs["messages"][0]["content"]
             out = self.revised if ("rejected it" in text and self.revised) else make_plan()
+        elif schema is llm.SkitPlan:
+            text = kwargs["messages"][0]["content"]
+            text = text if isinstance(text, str) else json.dumps(text)
+            out = self.revised_skit if ("rejected it" in text and self.revised_skit) else (self.skit or make_skit())
         elif schema is llm.ScriptReview:
             out = llm.ScriptReview(score=8, factual_concerns=[], problems=[])
         else:

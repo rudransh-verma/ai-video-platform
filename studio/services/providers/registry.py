@@ -17,6 +17,7 @@ def get(name: str):
     return PROVIDERS[name]()
 
 
-def chain(names: list[str]):
-    """Configured providers in the order given."""
-    return [get(n) for n in names if n in PROVIDERS and get(n).is_configured()]
+def chain(names: list[str], need_image: bool = False):
+    """Configured providers in the order given (only image-capable ones when need_image)."""
+    out = [get(n) for n in names if n in PROVIDERS and get(n).is_configured()]
+    return [p for p in out if p.supports_image] if need_image else out

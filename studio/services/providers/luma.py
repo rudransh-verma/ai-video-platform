@@ -19,7 +19,7 @@ class LumaProvider(VideoProvider):
     def _headers(self):
         return {"Authorization": f"Bearer {cfg.LUMA_API_KEY}", "Content-Type": "application/json"}
 
-    def submit(self, prompt, seconds, query=""):
+    def submit(self, prompt, seconds, query="", image=None):
         body = {"prompt": prompt, "model": cfg.LUMA_MODEL, "aspect_ratio": "9:16",
                 "duration": f"{self.pick_duration(seconds)}s", "resolution": "720p"}
         data = check_response(requests.post(f"{BASE}/generations", json=body, headers=self._headers(),

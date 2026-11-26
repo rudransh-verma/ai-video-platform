@@ -40,7 +40,12 @@ SPECS = [
     Spec("FRAME_QA_ENABLED", "Check every clip with Claude", "claude", "bool", "Catches warped or off-topic clips; costs well under 1 cent per clip."),
     # Video providers
     Spec("GEMINI_API_KEY", "Google Veo (Gemini API) key", "video", "secret", "aistudio.google.com → Get API key"),
-    Spec("VEO_MODEL", "Veo model", "video"),
+    Spec("VEO_MODEL", "Veo model", "video", "str",
+         "veo-3.1-lite-generate-preview is the cheapest (about $0.05/s at 720p). veo-3.1-fast-generate-preview "
+         "or veo-3.1-generate-preview look better and cost more. Set its price under Cost estimates."),
+    Spec("VEO_RESOLUTION", "Veo resolution", "video", "choice", "720p is cheaper and fine for Reels.", ("720p", "1080p")),
+    Spec("IMAGE_MODEL", "Image model (characters and keyframes)", "video", "str",
+         "Gemini image model, uses the same Gemini API key. e.g. gemini-2.5-flash-image"),
     Spec("KLING_ACCESS_KEY", "Kling access key", "video", "secret"),
     Spec("KLING_SECRET_KEY", "Kling secret key", "video", "secret"),
     Spec("KLING_MODEL", "Kling model", "video"),
@@ -78,6 +83,7 @@ SPECS = [
     Spec("COST_KLING_PER_SEC", "Kling $ per second", "costs", "float"),
     Spec("COST_RUNWAY_PER_SEC", "Runway $ per second", "costs", "float"),
     Spec("COST_LUMA_PER_SEC", "Luma $ per second", "costs", "float"),
+    Spec("COST_IMAGE", "$ per generated image", "costs", "float"),
     Spec("COST_ELEVENLABS_PER_1K_CHARS", "ElevenLabs $ per 1,000 characters", "costs", "float"),
 ]
 SPEC_BY_NAME = {s.name: s for s in SPECS}

@@ -13,8 +13,8 @@ from studio.conf import cfg
 from django.db import transaction
 from django.utils import timezone
 
-from studio.models import ChannelConfig, ContentTheme, Scene, Video
-from studio.services import budget, instagram, llm, media, storage, telegram, voice
+from studio.models import Character, ChannelConfig, ContentFormat, ContentTheme, Scene, SkitAudio, Video
+from studio.services import budget, images, instagram, llm, media, storage, telegram, voice
 from studio.services.budget import BudgetExceeded
 from studio.services.providers import registry
 from studio.services.providers.base import ProviderError
@@ -65,7 +65,7 @@ def guarded(task, video, fn, max_retries=3):
 
 def start_video(theme_id=None) -> Video:
     config = ChannelConfig.get()
-    video = Video.objects.create(style=config.style, theme_id=theme_id)
+    video = Video.objects.create(style=config.style, theme_id=theme_id, content_format=config.content_format)
     write_script.delay(video.pk)
     return video
 
@@ -121,6 +121,8 @@ def write_script(self, video_id):
         if video.theme is None:
             video.theme = pick_theme()
         recent = list(Video.objects.exclude(pk=video.pk).exclude(topic="").values_list("topic", flat=True)[:30])
+        if video.content_format == ContentFormat.SKIT:
+            return _write_skit(video, config, recent)
         plan, review = llm.write_script(config, video.theme, recent, video=video, feedback=video.feedback)
         _apply_plan(video, plan, review)
         video.scenes.all().delete()
@@ -135,10 +137,44 @@ def write_script(self, video_id):
     guarded(self, video, step)
 
 
+def _skit_scene(sp, video, index) -> Scene:
+    lines = [line.model_dump() for line in sp.lines]
+    return Scene(video=video, index=index, narration=_line_text(lines), visual_prompt=sp.visual_prompt,
+                 lines=lines, target_seconds=max(3.0, min(8.0, sp.seconds)))
+
+
+def _line_text(lines) -> str:
+    return "\n".join(f"{l.get('character', '')}: {l.get('roman') or l.get('devanagari', '')}" for l in lines)
+
+
+def _write_skit(video, config, recent):
+    cast = list(Character.objects.filter(active=True))
+    if not cast:
+        return fail(video, "Character skit mode needs at least one active character. Add one on Settings → Characters.")
+    plan, review = llm.write_skit(config, cast, video.theme, recent, video=video, feedback=video.feedback)
+    _apply_plan(video, plan, review)
+    video.scenes.all().delete()
+    for i, sp in enumerate(plan.scenes):
+        _skit_scene(sp, video, i).save()
+    used = {n for sp in plan.scenes for n in sp.characters} | {l.character for sp in plan.scenes for l in sp.lines}
+    video.characters.set([c for c in cast if c.name in used] or cast[:1])
+    video.voiceover_ready = False
+    video.save(update_fields=["theme", "voiceover_ready"])
+    dispatch_generation(video)
+
+
+def _voice_first(video) -> bool:
+    """ElevenLabs skits voice the dialogue first, so each clip can be made as long as its lines."""
+    return (video.content_format == ContentFormat.SKIT and not video.voiceover_ready
+            and ChannelConfig.get().skit_audio == SkitAudio.ELEVENLABS)
+
+
 def dispatch_generation(video):
     set_status(video, S.GENERATING)
     if not video.voiceover_ready:
         generate_voiceover.delay(video.pk)
+    if _voice_first(video):
+        return  # generate_voiceover dispatches the scenes when the voice is ready
     for scene in video.scenes.exclude(status=Scene.Status.READY):
         generate_scene.delay(scene.pk)
     maybe_assemble.delay(video.pk)
@@ -152,6 +188,8 @@ def generate_voiceover(self, video_id):
     config = ChannelConfig.get()
 
     def step():
+        if video.content_format == ContentFormat.SKIT:
+            return _skit_voice(video, config)
         text = " ".join(s.narration.strip() for s in video.scenes.order_by("index"))
         dest = workdir(video) / f"voice_r{video.revision}.mp3"
         alignment = voice.synthesize(text, config, dest, video=video)
@@ -164,11 +202,88 @@ def generate_voiceover(self, video_id):
     guarded(self, video, step)
 
 
+def _skit_voice(video, config):
+    scenes = list(video.scenes.order_by("index"))
+    if config.skit_audio == SkitAudio.VEO_NATIVE:  # the clips bring their own speech
+        video.voiceover_key, video.voiceover_alignment, video.voiceover_ready = "", {}, True
+        video.save(update_fields=["voiceover_key", "voiceover_alignment", "voiceover_ready"])
+        return maybe_assemble.delay(video.pk)
+    voices = {c.name: c.voice_id for c in Character.objects.all() if c.voice_id}
+    dest = workdir(video) / f"voice_r{video.revision}.mp3"
+    timing = voice.synthesize_dialogue([(s.target_seconds, s.lines) for s in scenes], config, voices, dest, video=video)
+    video.voiceover_key = storage.upload(dest, f"voice/{video.pk}/r{video.revision}.mp3", "audio/mpeg")
+    video.voiceover_alignment = timing
+    video.voiceover_ready = True
+    video.save(update_fields=["voiceover_key", "voiceover_alignment", "voiceover_ready"])
+    for s, seconds in zip(scenes, timing["scene_durations"]):
+        if s.status != Scene.Status.READY:
+            s.target_seconds = seconds
+            s.save(update_fields=["target_seconds"])
+    dispatch_generation(video)
+
+
 # ---------------------------------------------------------------- scenes
+
+def scene_characters(scene) -> list:
+    """The characters on screen in a skit scene (from the script), as Character rows."""
+    video = scene.video
+    planned = ((video.script or {}).get("scenes") or [])
+    names = planned[scene.index].get("characters", []) if scene.index < len(planned) else []
+    names = list(dict.fromkeys(list(names) + [l.get("character") for l in scene.lines or []]))
+    cast = {c.name: c for c in Character.objects.filter(name__in=[n for n in names if n])}
+    found = [cast[n] for n in names if n in cast]
+    return found or list(video.characters.all()[:1])
+
+
+def character_image(character, video=None) -> bytes:
+    """The character's reference picture; drawn once (and saved) if there isn't one yet."""
+    if character.image_key:
+        return storage.read_bytes(character.image_key)
+    png = images.character_portrait(character)
+    key = f"characters/{character.pk}.png"
+    character.image_key = storage.upload_bytes(png, key, "image/png")
+    character.save(update_fields=["image_key"])
+    return png
+
+
+def skit_start_image(scene, config) -> bytes:
+    """The first frame the video model animates: a keyframe with the cast in this scene's setting
+    (cached on the scene), or the character's reference picture."""
+    video = scene.video
+    if scene.keyframe_key:
+        return storage.read_bytes(scene.keyframe_key)
+    refs = [(c.name, character_image(c, video)) for c in scene_characters(scene)]
+    if not refs:
+        raise images.ImageError("this skit has no characters with pictures")
+    if not config.skit_keyframes:
+        return refs[0][1]
+    try:
+        png = images.scene_keyframe(scene.visual_prompt, refs, config.visual_style, video=video)
+    except BudgetExceeded:
+        raise
+    except Exception as e:  # noqa: BLE001  (a missing keyframe shouldn't stop the video)
+        log.warning("Keyframe failed for scene %s, using the reference picture: %s", scene.pk, e)
+        return refs[0][1]
+    scene.keyframe_key = storage.upload_bytes(
+        png, f"keyframes/{video.pk}/r{video.revision}_scene_{scene.index:02d}.png", "image/png")
+    scene.save(update_fields=["keyframe_key"])
+    return png
+
+
+def skit_prompt(scene, config) -> str:
+    prompt = f"{scene.visual_prompt} Style: {config.visual_style}."
+    if config.skit_audio == SkitAudio.VEO_NATIVE and scene.lines:
+        said = " ".join(f'{l.get("character")} says ({l.get("emotion", "")}): "{l.get("devanagari") or l.get("roman")}"'
+                        for l in scene.lines)
+        return f"{prompt} Spoken dialogue in Hindi, lip-synced: {said} No background music."
+    talking = ", ".join(dict.fromkeys(l.get("character", "") for l in scene.lines or [])) or "the characters"
+    return f"{prompt} {talking} talk expressively to each other, with natural mouth movement."
+
 
 def _next_provider(scene, config):
     tried = scene.provider_failures or {}
-    for provider in registry.chain(config.providers):
+    need_image = scene.video.content_format == ContentFormat.SKIT
+    for provider in registry.chain(config.providers, need_image=need_image):
         if tried.get(provider.name, 0) < 2:  # each provider gets two goes per scene
             return provider
     return None
@@ -189,8 +304,10 @@ def generate_scene(self, scene_id):
     if provider is None:
         scene.status = Scene.Status.FAILED
         scene.save(update_fields=["status"])
+        hint = (" Skits need an AI provider that animates a picture (Veo, Kling, Runway)."
+                if video.content_format == ContentFormat.SKIT else "")
         return fail(video, f"Scene {scene.index + 1}: no video provider left to try ({scene.error}). "
-                           "Check API keys and provider_order.")
+                           f"Check API keys and provider_order.{hint}")
     # Claim the scene so two workers never submit the same one.
     claimed = Scene.objects.filter(pk=scene.pk, status=Scene.Status.PENDING).update(
         status=Scene.Status.SUBMITTED, submitted_at=timezone.now(), external_job_id="")
@@ -199,7 +316,11 @@ def generate_scene(self, scene_id):
     try:
         cost = provider.cost(scene.target_seconds)
         budget.check(video, cost)
-        job_id = provider.submit(scene.visual_prompt, scene.target_seconds, query=scene.stock_query)
+        if video.content_format == ContentFormat.SKIT:
+            job_id = provider.submit(skit_prompt(scene, config), scene.target_seconds,
+                                     image=skit_start_image(scene, config))
+        else:
+            job_id = provider.submit(scene.visual_prompt, scene.target_seconds, query=scene.stock_query)
     except BudgetExceeded as e:
         return pause_for_budget(video, str(e))
     except (ProviderError, Exception) as e:  # noqa: BLE001
@@ -267,7 +388,10 @@ def check_and_store_clip(scene, provider, status):
         if not cfg.FRAME_QA_ENABLED:
             raise _SkipQA("frame QA turned off")
         budget.check(video, settings.COST_CLAUDE_PER_CALL)
-        qa = llm.judge_frames([media.contact_sheet(path)], scene.visual_prompt, config, video=video)
+        brief = ("; ".join(c.brief() for c in scene_characters(scene))
+                 if video.content_format == ContentFormat.SKIT else "")
+        qa = llm.judge_frames([media.contact_sheet(path)], scene.visual_prompt, config, video=video,
+                              characters_brief=brief)
         scene.qa_score, scene.qa_notes = qa.score, "; ".join(qa.problems)
         if qa.score < config.min_frame_score and not last_chance:
             # Not the provider's fault as such: rewrite the prompt and try again.
@@ -319,6 +443,9 @@ def assemble_video(self, video_id):
         work.mkdir(parents=True)
         scenes = list(video.scenes.order_by("index"))
         clips = [storage.download(s.clip_key, work / f"clip_{s.index:02d}.mp4") for s in scenes]
+        if video.content_format == ContentFormat.SKIT:
+            durations, voice_path, ass = _skit_timeline(video, config, scenes, clips, work)
+            return _finish_assembly(video, config, clips, durations, voice_path, ass, work)
         voice_path = storage.download(video.voiceover_key, work / "voice.mp3")
         voice_len = media.probe(voice_path)["duration"]
         durations = media.scene_timings([s.narration.strip() for s in scenes], video.voiceover_alignment, voice_len)
@@ -327,19 +454,45 @@ def assemble_video(self, video_id):
             overlays.append((t, t + d, s.on_screen_text))
             t += d
         ass = media.write_ass(work / "captions.ass", media.caption_events(video.voiceover_alignment), overlays)
-        out = media.assemble(clips, durations, voice_path, ass, work / "final.mp4",
-                             music=media.pick_music(), music_volume=config.music_volume)
-        check = media.validate_final(out, sum(durations))
-        if not check.ok:
-            raise media.MediaError("final video failed checks: " + "; ".join(check.problems))
-        key = storage.upload(out, f"final/{video.pk}-r{video.revision}.mp4", "video/mp4")
-        video.final_key, video.final_url = key, storage.public_url(key)
-        video.duration_seconds = media.probe(out)["duration"]
-        video.status = S.AWAITING_APPROVAL
-        video.save()
-        request_approval.delay(video.pk, str(out))
+        _finish_assembly(video, config, clips, durations, voice_path, ass, work)
 
     guarded(self, video, step, max_retries=2)
+
+
+def _skit_timeline(video, config, scenes, clips, work):
+    timing = video.voiceover_alignment or {}
+    if timing.get("scene_durations") and video.voiceover_key:  # ElevenLabs dialogue
+        durations = [float(d) for d in timing["scene_durations"]]
+        voice_path, lines = storage.download(video.voiceover_key, work / "voice.mp3"), timing.get("lines", [])
+    else:  # Veo's own speech: keep each clip's length and sound, spread the lines over each scene
+        durations = [max(2.0, min(10.0, media.probe(c)["duration"])) for c in clips]
+        voice_path, lines, t = None, [], 0.0
+        for s, d in zip(scenes, durations):
+            spoken = [l for l in s.lines or [] if l.get("roman") or l.get("devanagari")]
+            step = (d - 0.6) / max(1, len(spoken))
+            for i, l in enumerate(spoken):
+                lines.append({**l, "start": t + 0.3 + i * step, "end": t + 0.3 + (i + 1) * step})
+            t += d
+    script = config.caption_script
+    captions = [] if script == "none" else media.line_caption_events(lines, script)
+    devanagari = script == "devanagari"
+    ass = media.write_ass(work / "captions.ass", captions, [],
+                          font=settings.DEVANAGARI_FONT if devanagari else "DejaVu Sans", upper=not devanagari)
+    return durations, voice_path, ass
+
+
+def _finish_assembly(video, config, clips, durations, voice_path, ass, work):
+    out = media.assemble(clips, durations, voice_path, ass, work / "final.mp4",
+                         music=media.pick_music(), music_volume=config.music_volume)
+    check = media.validate_final(out, sum(durations))
+    if not check.ok:
+        raise media.MediaError("final video failed checks: " + "; ".join(check.problems))
+    key = storage.upload(out, f"final/{video.pk}-r{video.revision}.mp4", "video/mp4")
+    video.final_key, video.final_url = key, storage.public_url(key)
+    video.duration_seconds = media.probe(out)["duration"]
+    video.status = S.AWAITING_APPROVAL
+    video.save()
+    request_approval.delay(video.pk, str(out))
 
 
 # ---------------------------------------------------------------- approval
@@ -405,6 +558,8 @@ def redo_video(self, video_id, note=""):
             return write_script.delay(video.pk)
         set_status(video, S.SCRIPTING)
         budget.check(video, settings.COST_CLAUDE_PER_CALL)
+        if video.content_format == ContentFormat.SKIT:
+            return _redo_skit(video, config, note)
         plan = llm.revise_script(config, video.script, note, video=video)
         old = {s.index: s for s in video.scenes.all()}
         old_text = " ".join(s.narration.strip() for s in sorted(old.values(), key=lambda s: s.index))
@@ -428,6 +583,31 @@ def redo_video(self, video_id, note=""):
         dispatch_generation(video)
 
     guarded(self, video, step)
+
+
+def _redo_skit(video, config, note):
+    cast = list(Character.objects.filter(active=True)) or list(video.characters.all())
+    plan = llm.revise_skit(config, cast, video.script, note, video=video)
+    old = {s.index: s for s in video.scenes.all()}
+    old_lines = [s.lines for s in sorted(old.values(), key=lambda s: s.index)]
+    video.revision += 1
+    _apply_plan(video, plan)
+    for i, sp in enumerate(plan.scenes):
+        fresh = _skit_scene(sp, video, i)
+        scene = old.pop(i, None) or fresh
+        unchanged = scene.pk and scene.status == Scene.Status.READY and scene.visual_prompt == sp.visual_prompt
+        scene.narration, scene.lines = fresh.narration, fresh.lines
+        if not unchanged:
+            scene.visual_prompt, scene.target_seconds = sp.visual_prompt, fresh.target_seconds
+            scene.status, scene.attempts, scene.provider_failures = Scene.Status.PENDING, 0, {}
+            scene.clip_key = scene.external_job_id = scene.error = scene.keyframe_key = ""
+        scene.save()
+    for leftover in old.values():
+        leftover.delete()
+    new_lines = [[l.model_dump() for l in sp.lines] for sp in plan.scenes]
+    video.voiceover_ready = video.voiceover_ready and new_lines == old_lines
+    video.save(update_fields=["voiceover_ready", "revision"])
+    dispatch_generation(video)
 
 
 def resume(video):

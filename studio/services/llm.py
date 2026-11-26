@@ -34,6 +34,33 @@ class ScriptPlan(BaseModel):
     hashtags: list[str] = Field(description="8-15 relevant hashtags, each starting with #.")
 
 
+class SkitLine(BaseModel):
+    character: str = Field(description="Exact name of the speaking character.")
+    devanagari: str = Field(description="The line in Hindi/Hinglish written in Devanagari script, for the voice.")
+    roman: str = Field(description="The same line in Roman letters (Hinglish), for captions.")
+    emotion: str = Field(description="One or two words: how it's said, e.g. smug, shocked, deadpan.")
+
+
+class SkitScene(BaseModel):
+    visual_prompt: str = Field(
+        description="Self-contained prompt for an image-to-video model: setting, which characters are on screen "
+        "(by name), what they physically do, facial expression, camera framing and movement. Vertical 9:16. "
+        "No on-screen text.")
+    characters: list[str] = Field(description="Names of the characters visible in this scene.")
+    lines: list[SkitLine] = Field(description="Dialogue in this scene, in order. 1-3 short lines.")
+    seconds: float = Field(description="Target length of this scene (3-8 seconds).")
+
+
+class SkitPlan(BaseModel):
+    topic: str = Field(description="One-line premise of the skit.")
+    title: str = Field(description="Internal title, max 80 characters.")
+    hook: str = Field(description="What happens in the first 2 seconds that stops the scroll.")
+    scenes: list[SkitScene]
+    caption: str = Field(description="Instagram caption in the same language style as the skit, 1-2 lines, "
+                                     "ends with a question or call to action. No hashtags.")
+    hashtags: list[str] = Field(description="8-15 relevant hashtags, each starting with #. Mix Hindi-audience and comedy tags.")
+
+
 class ScriptReview(BaseModel):
     score: int = Field(description="Overall quality 1-10 for a viral, accurate Reel.")
     factual_concerns: list[str] = Field(description="Claims that may be false or misleading. Empty if none.")
@@ -162,6 +189,75 @@ def write_script(config, theme, recent_topics, video=None, feedback: str = "") -
     return best[1], best[2]
 
 
+SKIT_SYSTEM = (
+    "You write short viral comedy skits for Instagram Reels for an Indian audience, performed by the channel's "
+    "own recurring AI characters. Structure: an instant hook in the first 2 seconds, a relatable everyday "
+    "situation (family, office, traffic, exams, relatives, cricket, food, prices, dating, festivals), a twist, "
+    "and a sharp punchline in the last scene. Characters stay true to their personalities. Lines are short and "
+    "punchy, natural spoken Hindi/Hinglish the way people really talk, never textbook Hindi. Keep it clean and "
+    "kind: no insults about religion, caste, region, gender or real people, no politics. Original jokes only, "
+    "do not copy existing creators' skits or catchphrases. Each scene is generated separately from a picture of "
+    "the characters, so every visual_prompt must name who is on screen and describe the full setting."
+)
+
+
+def _skit_brief(config, characters) -> str:
+    cast = "\n".join(f"- {c.brief()}" for c in characters)
+    return (
+        f"Channel: {config.name}\nAudience: {config.audience}\nTone: {config.tone}\n"
+        f"Language of dialogue: {config.skit_language}\nVisual style: {config.visual_style}\n"
+        f"Target length: about {config.skit_seconds} seconds in 3-5 scenes.\n"
+        f"Cast (use only these, 1-2 per skit):\n{cast}"
+    )
+
+
+SKIT_REVIEWER_SYSTEM = (
+    "You are a tough comedy editor for Indian Instagram Reels. Score 1-10: would people watch to the end, "
+    "laugh, and share it? 7 means publishable. Check the hook, the twist, the punchline, natural Hindi/Hinglish, "
+    "and that characters act in character. Put anything offensive or copied in factual_concerns. Be brief."
+)
+
+
+def write_skit(config, characters, theme, recent_topics, video=None, feedback: str = ""):
+    names = {c.name for c in characters}
+    theme_text = f"Situation to draw from: {theme.title}. {theme.description}" if theme else "Pick a fresh relatable situation."
+    avoid = "\n".join(f"- {t}" for t in recent_topics) or "(none yet)"
+    base = f"{theme_text}\n\nPremises already used recently (do something different):\n{avoid}"
+    if feedback:
+        base += f"\n\nThe channel owner's notes on earlier attempts (follow them):\n{feedback}"
+    system = f"{SKIT_SYSTEM}\n\n{_skit_brief(config, characters)}"
+    review_system = f"{SKIT_REVIEWER_SYSTEM}\n\n{_skit_brief(config, characters)}"
+    prompt, best = base + "\n\nWrite the skit.", None
+    for attempt in range(1 + max(0, cfg.CLAUDE_MAX_REWRITES)):
+        plan = _parse(SkitPlan, system, prompt, effort=cfg.CLAUDE_WRITER_EFFORT, video=video, max_tokens=12000)
+        unknown = {l.character for s in plan.scenes for l in s.lines} - names
+        review = _parse(ScriptReview, review_system, f"Draft skit:\n{plan.model_dump_json()}",
+                        effort=cfg.CLAUDE_REVIEW_EFFORT, video=video, max_tokens=4000)
+        if unknown:
+            review.problems.append(f"Uses characters that aren't in the cast: {', '.join(sorted(unknown))}")
+            review.score = min(review.score, config.min_script_score - 1)
+        log.info("Skit attempt %s scored %s", attempt + 1, review.score)
+        rank = (_acceptable(review, config), review.score)
+        if best is None or rank > best[0]:
+            best = (rank, plan, review)
+        if _acceptable(review, config):
+            break
+        prompt = (base + "\n\nA previous draft was reviewed. Write a funnier skit that fixes these points.\n"
+                  + f"Draft:\n{plan.model_dump_json()}\n\nReview:\n{review.model_dump_json()}")
+    return best[1], best[2]
+
+
+def revise_skit(config, characters, current: dict, note: str, video=None) -> SkitPlan:
+    content = (
+        f"Current skit:\n{current}\n\nThe channel owner rejected it with this note:\n"
+        f"\"{note or 'No note given; make it clearly funnier.'}\"\n\n"
+        "Return the full revised skit. Keep any scene that does not need to change exactly as it is "
+        "(same visual_prompt text) so its clip can be reused; change only what the note calls for."
+    )
+    return _parse(SkitPlan, f"{SKIT_SYSTEM}\n\n{_skit_brief(config, characters)}", content,
+                  effort=cfg.CLAUDE_WRITER_EFFORT, video=video, max_tokens=12000)
+
+
 def review_script(config, plan: ScriptPlan, video=None) -> ScriptReview:
     system = f"{REVIEWER_SYSTEM}\n\n{_channel_brief(config)}"
     return _parse(ScriptReview, system, f"Draft Reel:\n{plan.model_dump_json()}",
@@ -187,13 +283,15 @@ QA_SYSTEM = (
 )
 
 
-def judge_frames(frames: list[bytes], prompt: str, config, video=None) -> FrameQA:
+def judge_frames(frames: list[bytes], prompt: str, config, video=None, characters_brief: str = "") -> FrameQA:
     content = [
         {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
                                       "data": base64.standard_b64encode(jpg).decode()}}
         for jpg in frames
     ]
-    content.append({"type": "text", "text": f"Prompt used: {prompt}\nIntended look: {config.visual_style}\n"
-                                            "Is this clip usable?"})
+    text = f"Prompt used: {prompt}\nIntended look: {config.visual_style}\n"
+    if characters_brief:
+        text += f"These characters must look exactly as described, consistently: {characters_brief}\n"
+    content.append({"type": "text", "text": text + "Is this clip usable?"})
     return _parse(FrameQA, QA_SYSTEM, content, effort=cfg.CLAUDE_QA_EFFORT, video=video,
                   model=cfg.CLAUDE_QA_MODEL, max_tokens=2000)

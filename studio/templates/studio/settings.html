@@ -20,11 +20,19 @@
   table.themes input[type=text], table.themes textarea, table.themes input[type=number] { width:100%; font:inherit; padding:6px; border-radius:6px; border:1px solid var(--line); background:var(--bg); color:var(--ink); }
   .ok { color:var(--ok); font-weight:600; } .bad { color:var(--bad); font-weight:600; }
   .sticky { position:sticky; bottom:0; background:var(--bg); padding:12px 0; }
+  .cast { display:grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap:12px; }
+  .cast a { display:block; text-decoration:none; color:var(--ink); border:1px solid var(--line); border-radius:10px; overflow:hidden; background:var(--card); }
+  .cast a.on { border-color:var(--ink); border-width:2px; }
+  .cast .pic { aspect-ratio:9/16; background:var(--line); display:flex; align-items:center; justify-content:center; color:var(--muted); font-size:13px; }
+  .cast .pic img, .portrait img { width:100%; height:100%; object-fit:cover; display:block; }
+  .cast .name { padding:6px 8px; font-weight:600; font-size:14px; }
+  .portrait { width:180px; max-width:100%; aspect-ratio:9/16; border-radius:10px; overflow:hidden; background:var(--line); }
   @media (max-width: 720px) { table.themes thead { display:none; } table.themes td { display:block; border:0; } table.themes tr { display:block; border-bottom:1px solid var(--line); padding:8px 0; } }
 </style>
 
 <div class="tabs">
   <a href="?tab=channel" class="{% if tab == 'channel' %}on{% endif %}">Channel, voice &amp; schedule</a>
+  <a href="?tab=characters" class="{% if tab == 'characters' %}on{% endif %}">Characters</a>
   <a href="?tab=themes" class="{% if tab == 'themes' %}on{% endif %}">Topics</a>
   <a href="?tab=keys" class="{% if tab == 'keys' %}on{% endif %}">API keys &amp; services</a>
   <a href="?tab=status" class="{% if tab == 'status' %}on{% endif %}">Check connections</a>
@@ -49,6 +57,51 @@
   </div>
   {% endfor %}
   <div class="sticky"><button class="approve">Save channel settings</button></div>
+</form>
+{% endif %}
+
+{% if tab == "characters" %}
+<div class="card">
+  <strong>Your characters</strong>
+  <div class="muted">Recurring characters for skits: an animal, a person, an object with attitude, anything.
+    Their picture is used to start every clip, so they look the same in every scene and every video.
+    {% if not skit_on %}Turn on <em>Character skit</em> under Channel → Format to use them.{% endif %}</div>
+  <div class="cast" style="margin-top:12px">
+    {% for c in characters %}
+      <a href="?tab=characters&char={{ c.pk }}" class="{% if editing and editing.pk == c.pk %}on{% endif %}">
+        <div class="pic">{% if c.image_url %}<img src="{{ c.image_url }}" alt="{{ c.name }}">{% else %}No picture yet{% endif %}</div>
+        <div class="name">{{ c.name }}{% if not c.active %} <span class="muted">(off)</span>{% endif %}</div>
+      </a>
+    {% endfor %}
+    <a href="?tab=characters&char=" class="{% if not editing %}on{% endif %}"><div class="pic">+ New character</div><div class="name">Add</div></a>
+  </div>
+</div>
+<form method="post" enctype="multipart/form-data" class="card">{% csrf_token %}
+  <input type="hidden" name="tab" value="characters">
+  {% if editing %}<input type="hidden" name="id" value="{{ editing.pk }}">{% endif %}
+  <strong>{% if editing %}Edit {{ editing.name }}{% else %}New character{% endif %}</strong>
+  <div style="display:flex; gap:16px; flex-wrap:wrap; align-items:flex-start">
+    {% if editing %}<div class="portrait">{% if editing.image_url %}<img src="{{ editing.image_url }}" alt="{{ editing.name }}">{% endif %}</div>{% endif %}
+    <div style="flex:1; min-width:240px">
+    {% for f in char_form %}
+      <div class="field">
+        <label for="{{ f.id_for_label }}">{{ f.label }}</label>{{ f }}
+        {% if f.help_text %}<div class="help">{{ f.help_text }}</div>{% endif %}
+        {% for e in f.errors %}<div class="err">{{ e }}</div>{% endfor %}
+      </div>
+    {% endfor %}
+    </div>
+  </div>
+  <p style="display:flex; gap:8px; flex-wrap:wrap">
+    <button class="approve" name="action" value="save">Save character</button>
+    {% if editing %}
+      <button name="action" value="draw">{% if editing.image_key %}Draw a new picture{% else %}Draw picture{% endif %} (about $0.04)</button>
+      <button name="action" value="delete" onclick="return confirm('Delete {{ editing.name|escapejs }}?')">Delete</button>
+    {% endif %}
+  </p>
+  <div class="muted">Tip: describe the look in detail (colours, clothes, art style). Example: "A chubby orange tabby cat
+    with round glasses and a tiny blue sweater vest, Pixar-style 3D". Leave the voice ID empty to use the channel voice;
+    for Hindi, pick a voice that sounds good with ElevenLabs' multilingual model.</div>
 </form>
 {% endif %}
 

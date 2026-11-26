@@ -27,12 +27,13 @@ class VideoProvider:
     name = "base"
     durations = (5,)  # clip lengths the API accepts, seconds
     stock = False  # stock footage may be landscape; it gets cropped to 9:16
+    supports_image = False  # can start from a given first frame (needed for character skits)
 
     def is_configured(self) -> bool:
         raise NotImplementedError
 
-    def submit(self, prompt: str, seconds: float, query: str = "") -> str:
-        """Start generation, return a job id."""
+    def submit(self, prompt: str, seconds: float, query: str = "", image: bytes | None = None) -> str:
+        """Start generation, return a job id. `image` (PNG bytes) is the first frame, if supported."""
         raise NotImplementedError
 
     def poll(self, job_id: str) -> JobStatus:

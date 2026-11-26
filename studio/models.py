@@ -16,6 +16,22 @@ class VideoStyle(models.TextChoices):
     HYBRID = "hybrid", "Stock footage first, AI clips when stock is weak"
 
 
+class ContentFormat(models.TextChoices):
+    EXPLAINER = "explainer", "Faceless explainer (narration over footage)"
+    SKIT = "skit", "Character skit (Hindi/Hinglish comedy with your characters)"
+
+
+class SkitAudio(models.TextChoices):
+    ELEVENLABS = "elevenlabs", "ElevenLabs voice per character (recommended)"
+    VEO_NATIVE = "veo_native", "Veo's own generated audio and speech (experimental)"
+
+
+class CaptionScript(models.TextChoices):
+    DEVANAGARI = "devanagari", "Hindi in Devanagari (नमस्ते)"
+    HINGLISH = "hinglish", "Hinglish in Roman letters (namaste)"
+    NONE = "none", "No captions"
+
+
 class ChannelConfig(models.Model):
     """Singleton with everything that shapes the channel. Edit it in Django admin."""
 
@@ -55,6 +71,15 @@ class ChannelConfig(models.Model):
         default=0, help_text="Publish automatically if nobody answers within this many hours. 0 = never."
     )
     enabled = models.BooleanField(default=True, help_text="Turn off to stop scheduled videos.")
+    content_format = models.CharField(max_length=20, choices=ContentFormat.choices, default=ContentFormat.EXPLAINER)
+    skit_seconds = models.PositiveIntegerField(default=20, help_text="Target skit length, 15-25 works best.")
+    skit_language = models.CharField(max_length=100, default="Hinglish (Hindi with everyday English words)",
+                                     help_text="How the characters talk.")
+    skit_audio = models.CharField(max_length=20, choices=SkitAudio.choices, default=SkitAudio.ELEVENLABS)
+    caption_script = models.CharField(max_length=20, choices=CaptionScript.choices, default=CaptionScript.HINGLISH)
+    skit_keyframes = models.BooleanField(
+        default=True, help_text="Draw each scene's first frame with your character in it before animating "
+                                "(more consistent; about $0.04 per scene). Off = every scene starts from the reference image.")
 
     class Meta:
         verbose_name = "Channel settings"
@@ -74,12 +99,47 @@ class ChannelConfig(models.Model):
 
     @property
     def providers(self):
+        if self.content_format == ContentFormat.SKIT:  # skits are always fully AI-generated
+            return [p.strip() for p in self.provider_order.split(",") if p.strip() and p.strip() not in STOCK_PROVIDERS]
         if self.style == VideoStyle.STOCK:
             return list(STOCK_PROVIDERS)
         order = [p.strip() for p in self.provider_order.split(",") if p.strip()]
         if self.style == VideoStyle.HYBRID:
             return list(STOCK_PROVIDERS) + [p for p in order if p not in STOCK_PROVIDERS]
         return order
+
+
+class Character(models.Model):
+    """A recurring character for skits: an animal, a person, an object with a personality, anything."""
+
+    name = models.CharField(max_length=80)
+    kind = models.CharField(max_length=120, blank=True, help_text="e.g. tiger, grandmother, talking auto-rickshaw")
+    look = models.TextField(help_text="What they look like, in detail: body, face, clothes, colours, art style.")
+    personality = models.TextField(help_text="How they behave and talk: attitude, catchphrases, quirks.")
+    voice_id = models.CharField(max_length=80, blank=True, help_text="ElevenLabs voice ID. Empty = channel voice.")
+    image_key = models.CharField(max_length=500, blank=True, help_text="Reference image in storage.")
+    active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def image_url(self):
+        if not self.image_key:
+            return ""
+        from studio.services import storage
+
+        try:
+            return storage.playback_url(self.image_key)
+        except Exception:  # noqa: BLE001
+            return ""
+
+    def brief(self):
+        return f"{self.name} ({self.kind or 'character'}). Looks: {self.look} Personality: {self.personality}"
 
 
 class ContentTheme(models.Model):
@@ -111,6 +171,8 @@ class Video(models.Model):
     status = models.CharField(max_length=30, choices=Status.choices, default=Status.PLANNED, db_index=True)
     theme = models.ForeignKey(ContentTheme, null=True, blank=True, on_delete=models.SET_NULL)
     style = models.CharField(max_length=20, choices=VideoStyle.choices, default=VideoStyle.GENERATIVE)
+    content_format = models.CharField(max_length=20, choices=ContentFormat.choices, default=ContentFormat.EXPLAINER)
+    characters = models.ManyToManyField(Character, blank=True, related_name="videos")
     topic = models.CharField(max_length=300, blank=True)
     title = models.CharField(max_length=300, blank=True)
     hook = models.TextField(blank=True)
@@ -196,6 +258,9 @@ class Scene(models.Model):
     stock_query = models.CharField(max_length=200, blank=True)
     on_screen_text = models.CharField(max_length=200, blank=True)
     target_seconds = models.FloatField(default=5)
+    lines = models.JSONField(default=list, blank=True,
+                             help_text="Skit dialogue: [{character, devanagari, roman, emotion}]")
+    keyframe_key = models.CharField(max_length=500, blank=True)
 
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING, db_index=True)
     provider = models.CharField(max_length=30, blank=True)

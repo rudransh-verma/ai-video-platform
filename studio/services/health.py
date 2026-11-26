@@ -4,7 +4,7 @@ import shutil
 import requests
 
 from studio.conf import cfg
-from studio.models import ChannelConfig, ContentTheme
+from studio.models import Character, ChannelConfig, ContentTheme
 from studio.services.providers import registry
 
 
@@ -45,6 +45,17 @@ def run_checks(ping=True) -> list[tuple[str, bool, str]]:
     out.append(("Video providers", bool(chain),
                 f"will use: {', '.join(p.name for p in chain)}" if chain
                 else f"no key for any of: {', '.join(config.providers)}"))
+    if config.content_format == "skit":
+        animators = registry.chain(config.providers, need_image=True)
+        out.append(("Skit video (picture to video)", bool(animators),
+                    f"will use: {', '.join(p.name for p in animators)}" if animators
+                    else "skits need Veo, Kling or Runway with a key, listed in provider order"))
+        cast = Character.objects.filter(active=True)
+        missing = [c.name for c in cast if not c.image_key]
+        out.append(("Skit characters", cast.exists(),
+                    "add one on the Characters tab" if not cast.exists()
+                    else (f"{cast.count()} active" + (f"; no picture yet for {', '.join(missing)} (drawn on first use)"
+                                                       if missing else ""))))
 
     if cfg.PIXABAY_API_KEY:
         ok, detail = True, ""

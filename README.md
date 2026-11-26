@@ -32,7 +32,7 @@ backup approval screen with preview, redo, resume and retry-publish buttons.
 | Railway (web + worker + beat + Postgres + Redis) | $10-20 / month |
 | Claude (Sonnet writes + reviews, Haiku checks ~6-8 clips) | about $0.05-0.15 / video |
 | ElevenLabs voice (~500 characters) | ~$0.15 / video on Creator plan |
-| AI video clips, 6 scenes x 5-8 s | $3-10 / video depending on provider |
+| AI video clips, 6 scenes x 5-8 s | $1.50-10 / video depending on provider (Veo 3.1 Lite is cheapest) |
 | Stock-footage style (Pixabay / Pexels) | free clips |
 | Cloudflare R2 storage | effectively free at this volume |
 
@@ -73,7 +73,8 @@ names as you go.
 
 ### 2. Video clips: pick at least one
 - **Google Veo** (best quality): aistudio.google.com → Get API key, on a project with billing
-  enabled. Set `GEMINI_API_KEY`. Model via `VEO_MODEL`.
+  enabled. Set `GEMINI_API_KEY`. Model via `VEO_MODEL` (default `veo-3.1-lite-generate-preview`, the
+  cheapest; the same key also draws character pictures).
 - **Kling**: klingai.com developer console → API keys. Set `KLING_ACCESS_KEY` and
   `KLING_SECRET_KEY` (buy a resource pack first).
 - **Runway**: dev.runwayml.com → create an API key, add credits. Set `RUNWAY_API_KEY`.
@@ -181,6 +182,38 @@ Settings → Channel, voice & schedule → *Style*:
 *Visual style* is added to every scene prompt, so set it once (e.g. "moody cinematic, teal and
 orange, 35mm film grain"). Put royalty-free tracks in `assets/music/` for background music.
 
+## Character skits (Hindi/Hinglish comedy)
+
+Settings → Channel → **Format** → *Character skit* switches the channel from narrated explainers to
+short comedy skits acted out by your own recurring characters. Every frame is AI-generated.
+
+1. **Settings → Characters → New character.** A character can be anything: a tiger, a grandmother,
+   a talking pressure cooker. Describe the look in detail (it is reused for every scene) and the
+   personality (how they talk, catchphrases). Upload a picture, or save and press **Draw picture**
+   (Gemini image model, about $0.04). Optionally give each one an ElevenLabs voice ID.
+2. Put an image-to-video provider first in *Provider order*: `veo` (Veo 3.1 Lite by default),
+   `kling` or `runway`. Luma and stock footage are skipped for skits.
+3. Pick the options under *Format*: skit length (15-25 s), dialogue language, voices, and captions
+   in **Devanagari** (हिंदी) or **Hinglish** (Roman letters), or none.
+
+How a skit is made: Claude writes a 3-5 scene skit (hook, twist, punchline) using only your cast,
+and a second pass scores it. Each line is voiced with its character's voice, and each scene is
+made as long as its dialogue. For each scene a first frame is drawn with your characters in the
+setting (from their reference pictures, so they look the same every time), then the video model
+animates that frame. Claude's frame check is told what each character must look like.
+
+*Skit voices* has two options:
+- **ElevenLabs voice per character** (recommended): clean Hindi speech and exact caption timing.
+  Use the `eleven_multilingual_v2` or `eleven_v3` model.
+- **Veo's own audio** (experimental): the dialogue goes into the Veo prompt and Veo generates
+  lip-synced speech and sound. No ElevenLabs cost, but Hindi pronunciation varies.
+
+Rough cost per 20-second skit with Veo 3.1 Lite at 720p: clips about $1.00-1.20 (the model makes
+4, 6 or 8 second clips at about $0.05/s), keyframes and first-time portraits about $0.15-0.25,
+ElevenLabs about $0.05, Claude about $0.05-0.15. Roughly **$1.30-1.60 per skit**. Turning off
+*Draw a first frame for each scene* saves the keyframe cost but characters drift more.
+Check Google's current Veo prices and set `Veo $ per second` under API keys → Cost estimates.
+
 ## Day to day
 - **Schedule**: Settings → Channel, voice & schedule (default Mon/Wed/Fri at 9 AM IST). Untick
   *Make videos on schedule* to pause.
@@ -198,11 +231,12 @@ orange, 35mm film grain"). Put royalty-free tracks in `assets/music/` for backgr
 ## Code map
 ```
 config/                 Django settings, Celery app and beat schedule
-studio/models.py        ChannelConfig, ContentTheme, Video, Scene, CostEntry
+studio/models.py        ChannelConfig, Character, ContentTheme, Video, Scene, CostEntry
 studio/tasks.py         the pipeline (script → scenes → voice → assemble → approve → publish)
 studio/services/llm.py  Claude: write, review, revise, frame QA (structured outputs)
 studio/services/providers/  Veo, Kling, Runway, Luma, Pixabay, Pexels, fake (offline test pattern)
 studio/services/media.py    FFmpeg validation, captions, assembly
+studio/services/images.py   Gemini images: character pictures and per-scene keyframes
 studio/services/telegram.py + studio/telegram_bot.py   approval bot
 studio/services/instagram.py  Reels publishing
 studio/tests/           end-to-end and unit tests, all external APIs mocked

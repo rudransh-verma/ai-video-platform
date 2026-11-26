@@ -140,7 +140,11 @@ CLAUDE_PRICES = {
 
 # ---------------------------------------------------------------- Video providers
 VEO_API_KEY = env("GEMINI_API_KEY")
-VEO_MODEL = env("VEO_MODEL", "veo-3.1-fast-generate-preview")
+VEO_MODEL = env("VEO_MODEL", "veo-3.1-lite-generate-preview")
+VEO_RESOLUTION = env("VEO_RESOLUTION", "720p")
+# Character pictures and per-scene keyframes (Gemini image model, same GEMINI_API_KEY)
+IMAGE_MODEL = env("IMAGE_MODEL", "gemini-2.5-flash-image")
+COST_IMAGE = env_float("COST_IMAGE", 0.04)
 RUNWAY_API_KEY = env("RUNWAY_API_KEY")
 RUNWAY_MODEL = env("RUNWAY_MODEL", "gen4.5")
 LUMA_API_KEY = env("LUMA_API_KEY")
@@ -154,7 +158,7 @@ PIXABAY_API_KEY = env("PIXABAY_API_KEY")
 
 # Rough USD cost per generated second, used for budget caps. Tune to your plans.
 PROVIDER_COST_PER_SECOND = {
-    "veo": env_float("COST_VEO_PER_SEC", 0.15),
+    "veo": env_float("COST_VEO_PER_SEC", 0.05),
     "runway": env_float("COST_RUNWAY_PER_SEC", 0.12),
     "luma": env_float("COST_LUMA_PER_SEC", 0.08),
     "kling": env_float("COST_KLING_PER_SEC", 0.07),
@@ -195,4 +199,6 @@ SCENE_MAX_ATTEMPTS = env_int("SCENE_MAX_ATTEMPTS", 4)
 SCENE_POLL_SECONDS = env_int("SCENE_POLL_SECONDS", 20)
 SCENE_POLL_TIMEOUT_SECONDS = env_int("SCENE_POLL_TIMEOUT_SECONDS", 1200)
 FONT_PATH = env("FONT_PATH", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf")
+# Font used for Devanagari captions (the Docker image installs Noto via fonts-noto-core).
+DEVANAGARI_FONT = env("DEVANAGARI_FONT", "Noto Sans Devanagari")
 MUSIC_DIR = Path(env("MUSIC_DIR", BASE_DIR / "assets" / "music"))

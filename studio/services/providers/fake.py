@@ -8,11 +8,12 @@ from .base import JobStatus, VideoProvider
 class FakeProvider(VideoProvider):
     name = "fake"
     durations = (4, 6, 8)
+    supports_image = True
 
     def is_configured(self):
         return True
 
-    def submit(self, prompt, seconds, query=""):
+    def submit(self, prompt, seconds, query="", image=None):
         return f"fake:{self.pick_duration(seconds)}"
 
     def poll(self, job_id):

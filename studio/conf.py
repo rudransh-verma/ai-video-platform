@@ -196,7 +196,10 @@ def save(name: str, value):
     invalidate()
 
 
-KEY_PREFIXES = {"ANTHROPIC_API_KEY": ("sk-ant-",)}
+KEY_PREFIXES = {"ANTHROPIC_API_KEY": ("sk-ant-api",)}
+ANTHROPIC_KEY_HELP = ("Anthropic API keys start with sk-ant-api (e.g. sk-ant-api03-...). Tokens starting with "
+                      "sk-ant-usr / sk-ant-oat are short-lived login tokens and stop working; sk-ant-admin keys "
+                      "can't make videos. Create a key at console.anthropic.com → API keys.")
 
 
 def key_problem(name: str, value: str):
@@ -207,7 +210,7 @@ def key_problem(name: str, value: str):
         return "Keys don't contain spaces. Paste just the key."
     prefixes = KEY_PREFIXES.get(name)
     if prefixes and not value.startswith(prefixes):
-        return f"This doesn't look like an Anthropic key (they start with {prefixes[0]}). If your browser filled this in, clear it."
+        return ANTHROPIC_KEY_HELP + " If your browser filled this in, clear it."
     if len(value) < 8:
         return "Too short to be a key."
     return None

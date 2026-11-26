@@ -46,18 +46,18 @@ def test_all_tabs_render(staff):
 
 
 def test_secret_is_encrypted_masked_and_used(staff, settings):
-    settings.ANTHROPIC_API_KEY = "env-key"
-    keys_post(staff, ANTHROPIC_API_KEY="sk-ant-secret-1234")
+    settings.ANTHROPIC_API_KEY = "sk-ant-api03-env-key"
+    keys_post(staff, ANTHROPIC_API_KEY="sk-ant-api03-secret-1234")
     row = AppSetting.objects.get(key="ANTHROPIC_API_KEY")
     assert row.encrypted and "sk-ant" not in row.value
-    assert cfg.ANTHROPIC_API_KEY == "sk-ant-secret-1234"
+    assert cfg.ANTHROPIC_API_KEY == "sk-ant-api03-secret-1234"
     page = staff.get("/settings/?tab=keys").content.decode()
-    assert "sk-ant-secret-1234" not in page and "••••1234" in page
+    assert "sk-ant-api03-secret-1234" not in page and "••••1234" in page
 
     keys_post(staff)  # empty field keeps the saved key
-    assert cfg.ANTHROPIC_API_KEY == "sk-ant-secret-1234"
+    assert cfg.ANTHROPIC_API_KEY == "sk-ant-api03-secret-1234"
     keys_post(staff, clear_ANTHROPIC_API_KEY="on")  # remove → falls back to .env
-    assert cfg.ANTHROPIC_API_KEY == "env-key"
+    assert cfg.ANTHROPIC_API_KEY == "sk-ant-api03-env-key"
 
 
 def test_plain_settings_override_env_and_reset(staff, settings):
@@ -127,11 +127,11 @@ def test_schedule_tick_runs_once_on_scheduled_days(config, monkeypatch):
 
 
 def test_autofilled_password_is_rejected_not_saved(staff, settings):
-    settings.ANTHROPIC_API_KEY = "sk-ant-from-env"
+    settings.ANTHROPIC_API_KEY = "sk-ant-api03-from-env"
     resp = keys_post(staff, ANTHROPIC_API_KEY="hunter2pass")  # browser autofilled the login password
-    assert resp.status_code == 200 and "doesn&#x27;t look like an Anthropic key" in resp.content.decode()
+    assert resp.status_code == 200 and "start with sk-ant-api" in resp.content.decode()
     assert not AppSetting.objects.filter(key="ANTHROPIC_API_KEY").exists()
-    assert cfg.ANTHROPIC_API_KEY == "sk-ant-from-env"
+    assert cfg.ANTHROPIC_API_KEY == "sk-ant-api03-from-env"
 
 
 def test_masked_or_spaced_values_rejected(staff):
@@ -145,3 +145,13 @@ def test_masked_or_spaced_values_rejected(staff):
 def test_key_fields_block_browser_autofill(staff):
     page = staff.get("/settings/?tab=keys").content.decode()
     assert 'name="ANTHROPIC_API_KEY"' in page and 'autocomplete="new-password"' in page
+
+
+def test_login_tokens_rejected_and_flagged(staff, settings):
+    keys_post(staff, ANTHROPIC_API_KEY="sk-ant-usr01-abcdefghijkl")
+    assert not AppSetting.objects.filter(key="ANTHROPIC_API_KEY").exists()
+    settings.ANTHROPIC_API_KEY = "sk-ant-usr01-abcdefghijkl"  # same token in .env
+    from studio.services.health import run_checks
+
+    claude = next(c for c in run_checks(ping=False) if c[0] == "Claude")
+    assert claude[1] is False and "sk-ant-usr" in claude[2]

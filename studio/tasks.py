@@ -54,6 +54,8 @@ def guarded(task, video, fn, max_retries=3):
         pause_for_budget(video, str(e))
     except Exception as e:  # noqa: BLE001
         log.exception("Step %s failed for video %s", task.name, video.pk)
+        if getattr(e, "status_code", None) in (401, 403):  # bad key: retrying won't help
+            return fail(video, f"{task.name}: {e}. Check the key on Settings → Check connections.")
         if task.request.retries < max_retries and not task.request.is_eager:
             raise task.retry(exc=e, countdown=60 * 2 ** task.request.retries, max_retries=max_retries)
         fail(video, f"{task.name}: {e}")

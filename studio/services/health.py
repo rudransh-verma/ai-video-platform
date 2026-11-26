@@ -12,8 +12,14 @@ def run_checks(ping=True) -> list[tuple[str, bool, str]]:
     config = ChannelConfig.get()
     out = [("FFmpeg installed", bool(shutil.which("ffmpeg")), "")]
 
+    from studio import conf
+
     ok, detail = bool(cfg.ANTHROPIC_API_KEY), "no key"
-    if ok and ping:
+    if ok and conf.key_problem("ANTHROPIC_API_KEY", str(cfg.ANTHROPIC_API_KEY)):
+        ok, detail, ping_claude = False, conf.ANTHROPIC_KEY_HELP, False
+    else:
+        ping_claude = ping
+    if ok and ping_claude:
         try:
             from studio.services import llm
 
@@ -21,8 +27,6 @@ def run_checks(ping=True) -> list[tuple[str, bool, str]]:
             detail = f"{cfg.CLAUDE_MODEL} reachable"
         except Exception as e:  # noqa: BLE001
             ok, detail = False, str(e)[:160]
-    from studio import conf
-
     source = " (key saved on Settings page)" if "ANTHROPIC_API_KEY" in conf.overrides() else " (key from .env)"
     out.append(("Claude", ok, (detail if ok or detail != "no key" else "add your Anthropic API key")
                 + (source if cfg.ANTHROPIC_API_KEY else "")))

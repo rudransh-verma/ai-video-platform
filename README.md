@@ -1,7 +1,8 @@
 # ReelForge: automatic AI Reels with one-tap approval
 
 ReelForge makes short vertical videos for Instagram on a schedule, sends each one to you on
-Telegram, and posts it to Instagram when you tap **Approve**. Your only job is that tap.
+Telegram, and posts it to Instagram when you tap **Approve**. Your only job is that tap. You can also review and approve on the web: open
+`https://<your-app>/review/` (works on your phone), or skip Telegram entirely.
 
 ```
 Celery Beat (Mon/Wed/Fri 09:00 IST)
@@ -81,7 +82,10 @@ Instagram downloads the video from a public URL, so the finished files must be r
 
 AWS S3 works too: leave `S3_ENDPOINT_URL` empty and set `S3_REGION`.
 
-### 5. Telegram bot (your approval button)
+### 5. Telegram bot (optional approval button)
+Skip this section if you'd rather approve only on the web review page. Without a bot, finished
+videos simply wait at `/review/` and nothing is sent to Telegram.
+
 1. In Telegram, open **@BotFather** → `/newbot` → follow the prompts. Copy the token into
    `TELEGRAM_BOT_TOKEN`.
 2. Send any message to your new bot. Then open
@@ -131,7 +135,7 @@ Tip: set `INSTAGRAM_DRY_RUN=true` for the first test run. Everything happens exc
    ```
 7. Open `https://<your-domain>/admin` → **Channel settings**: set niche, audience, tone, style,
    voice, caps. → **Content themes**: add the topics you want (4 starters are pre-filled).
-8. Send `/new` to your bot. A few minutes later the first video arrives for approval.
+8. Open `https://<your-domain>/review/` and press *Make a video now* (or send `/new` to your bot). A few minutes later the first video arrives for approval.
 
 ### Local run
 ```
@@ -155,7 +159,9 @@ orange, 35mm film grain"). Put royalty-free tracks in `assets/music/` for backgr
 ## Day to day
 - **Schedule**: `VIDEO_SCHEDULE_CRON` (default `0 9 * * 1,3,5`, i.e. 9 AM IST Mon/Wed/Fri).
   Turn the channel off with *Enabled* in Channel settings.
-- **Approve**: tap ✅ in Telegram. It posts immediately.
+- **Approve**: open `/review/` (log in with your admin user), watch the video, edit the caption
+  if you like, and press *Approve and post*. Or tap ✅ in Telegram. Either posts immediately.
+  The review page also has *Reject with note*, *Redo*, *Resume*, and *Make a video now*.
 - **Reject with note**: tap ✏️, reply with what to change ("hook is boring, use a question").
   Claude rewrites; unchanged scenes keep their clips, so redos are cheap. Your notes are kept
   and shown to Claude for that video's later versions.

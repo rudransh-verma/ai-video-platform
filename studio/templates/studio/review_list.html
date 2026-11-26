@@ -1,0 +1,31 @@
+{% extends "studio/base.html" %}
+{% block title %}Videos{% endblock %}
+{% block content %}
+<div class="card">
+  <div class="row" style="justify-content:space-between">
+    <div>
+      <strong>Waiting for you</strong>
+      <div class="muted">Spent ${{ weekly_spent|floatformat:2 }} of ${{ config.weekly_cap_usd }} in the last 7 days{% if not config.enabled %} · scheduled videos are off{% endif %}</div>
+    </div>
+    <form method="post" action="{% url 'review-new' %}">{% csrf_token %}<button>Make a video now</button></form>
+  </div>
+  <ul class="list">
+    {% for v in waiting %}
+      <li><a href="{% url 'review-detail' v.pk %}">#{{ v.pk }} {{ v.title }}</a><span class="muted">v{{ v.revision }} · {{ v.approval_requested_at|timesince }} ago</span></li>
+    {% empty %}
+      <li class="muted">Nothing to review right now.</li>
+    {% endfor %}
+  </ul>
+</div>
+<div class="card">
+  <strong>Recent</strong>
+  <ul class="list">
+    {% for v in others %}
+      <li><a href="{% url 'review-detail' v.pk %}">#{{ v.pk }} {{ v.title|default:"(writing script)" }}</a>
+          <span class="pill {{ v.status }}">{{ v.get_status_display }}</span></li>
+    {% empty %}
+      <li class="muted">No videos yet.</li>
+    {% endfor %}
+  </ul>
+</div>
+{% endblock %}

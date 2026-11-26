@@ -1,0 +1,70 @@
+{% extends "studio/base.html" %}
+{% block title %}#{{ video.pk }}{% endblock %}
+{% block content %}
+<p><a href="{% url 'review-list' %}">← All videos</a></p>
+<div class="grid">
+  <div>
+    {% if video.final_url %}
+      <video src="{{ video.final_url }}" controls playsinline preload="metadata"></video>
+    {% else %}
+      <div class="card muted">The video isn't ready yet ({{ video.get_status_display }}).</div>
+    {% endif %}
+  </div>
+  <div>
+    <div class="card">
+      <div class="row" style="justify-content:space-between">
+        <strong>#{{ video.pk }} {{ video.title }}</strong>
+        <span class="pill {{ video.status }}">{{ video.get_status_display }}</span>
+      </div>
+      <div class="muted">Version {{ video.revision }} · {{ video.duration_seconds|default:0|floatformat:0 }}s · script score {{ video.script_score|default:"-" }}/10 · cost ${{ video.spent_usd|floatformat:2 }}</div>
+      {% if video.error %}<p style="color:var(--bad)">{{ video.error }}</p>{% endif %}
+      {% if video.instagram_permalink %}<p><a href="{{ video.instagram_permalink }}" target="_blank">View on Instagram</a></p>{% endif %}
+    </div>
+
+    {% if can_decide %}
+    <form class="card" method="post" action="{% url 'review-action' video.pk %}">{% csrf_token %}
+      <label class="muted" for="caption">Caption (you can edit it before posting; hashtags and footer are added automatically)</label>
+      <textarea id="caption" name="caption" rows="5">{{ video.caption }}</textarea>
+      <p class="row"><button class="approve" name="action" value="approve">Approve and post</button></p>
+    </form>
+    {% endif %}
+
+    {% if can_redo %}
+    <form class="card" method="post" action="{% url 'review-action' video.pk %}">{% csrf_token %}
+      <label class="muted" for="note">What should change? Unchanged scenes are kept, so small fixes are cheap.</label>
+      <textarea id="note" name="note" rows="3" placeholder="e.g. the hook is weak, make scene 3 darker"></textarea>
+      <p class="row">
+        <button class="reject" name="action" value="reject">Reject with note</button>
+        <button name="action" value="redo">Redo without a note</button>
+      </p>
+    </form>
+    {% endif %}
+
+    {% if can_resume %}
+    <form class="card" method="post" action="{% url 'review-action' video.pk %}">{% csrf_token %}
+      <p class="muted">This video stopped. If you raised the budget cap in Settings, resume it here.</p>
+      <button name="action" value="resume">Resume</button>
+    </form>
+    {% endif %}
+
+    <div class="card">
+      <strong>Full caption as posted</strong>
+      <p style="white-space:pre-wrap">{{ full_caption }}</p>
+    </div>
+    <div class="card">
+      <strong>Scenes</strong>
+      <ul class="list">
+        {% for s in scenes %}
+          <li style="display:block">
+            <div>{{ forloop.counter }}. {{ s.narration }}</div>
+            <div class="muted">{{ s.provider|default:"-" }} · {{ s.get_status_display }} · tries {{ s.attempts }}{% if s.qa_score %} · QA {{ s.qa_score }}/10{% endif %}{% if s.qa_notes %} · {{ s.qa_notes }}{% endif %}</div>
+          </li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% if video.feedback %}
+    <div class="card"><strong>Your earlier notes</strong><p style="white-space:pre-wrap" class="muted">{{ video.feedback }}</p></div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

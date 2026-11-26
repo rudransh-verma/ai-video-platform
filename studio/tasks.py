@@ -319,6 +319,13 @@ def assemble_video(self, video_id):
 @shared_task(bind=True, max_retries=5)
 def request_approval(self, video_id, local_path=None):
     video = Video.objects.get(pk=video_id)
+    if not telegram.enabled():
+        # Web-only approval: the video waits on the /review page.
+        video.approval_requested_at = timezone.now()
+        video.save(update_fields=["approval_requested_at"])
+        if local_path:
+            shutil.rmtree(Path(local_path).parent, ignore_errors=True)
+        return
     try:
         video.telegram_message_id = telegram.send_preview(video, Path(local_path) if local_path else None)
     except Exception as e:  # noqa: BLE001

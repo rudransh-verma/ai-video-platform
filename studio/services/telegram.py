@@ -18,6 +18,10 @@ def _api(method: str, **kwargs):
     return data["result"]
 
 
+def enabled() -> bool:
+    return bool(settings.TELEGRAM_BOT_TOKEN and settings.TELEGRAM_CHAT_ID)
+
+
 def call(method: str, payload: dict):
     return _api(method, json=payload)
 
@@ -25,7 +29,7 @@ def call(method: str, payload: dict):
 def notify(text: str):
     """Best-effort message to the owner. Never raises."""
     try:
-        if settings.TELEGRAM_BOT_TOKEN and settings.TELEGRAM_CHAT_ID:
+        if enabled():
             call("sendMessage", {"chat_id": settings.TELEGRAM_CHAT_ID, "text": text[:4000],
                                  "disable_web_page_preview": True})
     except Exception:  # noqa: BLE001
@@ -47,6 +51,8 @@ def preview_caption(video) -> str:
         "",
         video.full_caption(),
     ]
+    if settings.PUBLIC_BASE_URL:
+        lines.insert(2, f"🔗 {settings.PUBLIC_BASE_URL}/review/{video.pk}/")
     text = "\n".join(lines)
     return text if len(text) <= 1000 else text[:997] + "..."
 

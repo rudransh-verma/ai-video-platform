@@ -88,3 +88,53 @@ def test_pexels_picks_portrait_hd(settings):
 
 def test_unconfigured_providers_are_skipped(settings):
     assert [p.name for p in registry.chain(["veo", "runway", "fake"])] == ["fake"]
+
+
+@responses.activate
+def test_pixabay_prefers_vertical_then_landscape(settings):
+    settings.PIXABAY_API_KEY = "k"
+    responses.add(responses.GET, "https://pixabay.com/api/videos/", json={"hits": [
+        {"duration": 12, "videos": {"large": {"url": "wide-big", "width": 1920, "height": 1080},
+                                    "small": {"url": "wide-small", "width": 960, "height": 540}}},
+        {"duration": 15, "videos": {"large": {"url": "tall", "width": 1080, "height": 1920}}},
+        {"duration": 2, "videos": {"large": {"url": "too-short", "width": 1080, "height": 1920}}},
+    ]})
+    p = registry.get("pixabay")
+    assert p.is_configured() and p.cost(5) == 0
+    assert p.submit("x", 5, query="ocean waves") == "tall"
+    assert responses.calls[0].request.params["q"] == "ocean waves"
+
+    responses.replace(responses.GET, "https://pixabay.com/api/videos/", json={"hits": [
+        {"duration": 12, "videos": {"large": {"url": "wide-big", "width": 1920, "height": 1080},
+                                    "small": {"url": "wide-small", "width": 960, "height": 540}}}]})
+    assert p.submit("x", 5, query="ocean") == "wide-big"
+
+
+@responses.activate
+def test_pixabay_broadens_query_then_gives_up(settings):
+    from studio.services.providers.base import ProviderError
+
+    settings.PIXABAY_API_KEY = "k"
+    responses.add(responses.GET, "https://pixabay.com/api/videos/", json={"hits": []})
+    with pytest.raises(ProviderError):
+        registry.get("pixabay").submit("x", 5, query="frozen wood frog")
+    assert [c.request.params["q"] for c in responses.calls] == ["frozen wood frog", "frozen wood"]
+
+
+def test_stock_landscape_clip_allowed_and_cropped(tmp_path):
+    wide = make_clip(tmp_path / "wide.mp4", size="1920x1080")
+    assert media.validate_clip(wide, allow_landscape=True).ok
+    out = media.normalize_clip(wide, tmp_path / "norm.mp4", 2.0)
+    info = media.probe(out)
+    assert (info["width"], info["height"]) == (1080, 1920)
+
+
+@pytest.mark.django_db
+def test_stock_style_uses_pixabay_first(config):
+    from studio.models import VideoStyle
+
+    config.style = VideoStyle.STOCK
+    assert config.providers == ["pixabay", "pexels"]
+    config.style = VideoStyle.HYBRID
+    config.provider_order = "veo,pexels"
+    assert config.providers == ["pixabay", "pexels", "veo"]

@@ -3,10 +3,12 @@ from .fake import FakeProvider
 from .kling import KlingProvider
 from .luma import LumaProvider
 from .pexels import PexelsProvider
+from .pixabay import PixabayProvider
 from .runway import RunwayProvider
 from .veo import VeoProvider
 
-PROVIDERS = {p.name: p for p in (VeoProvider, RunwayProvider, LumaProvider, KlingProvider, PexelsProvider, FakeProvider)}
+PROVIDERS = {p.name: p for p in (VeoProvider, RunwayProvider, LumaProvider, KlingProvider, PexelsProvider, PixabayProvider,
+                                         FakeProvider)}
 
 
 def get(name: str):

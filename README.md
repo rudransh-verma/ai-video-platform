@@ -10,7 +10,7 @@ Celery Beat (days and time set on the Settings page)
        └─ Claude reviews its own script (score + fact check), rewrites up to 2x if weak
             ├─ ElevenLabs voiceover (with word timings)
             └─ each scene is its own job:
-                 provider (Veo → Kling → Runway → Luma, or Pexels stock) → download
+                 provider (Veo → Kling → Runway → Luma, or Pixabay/Pexels stock) → download
                  → automatic checks (vertical, resolution, length, black frames)
                  → Claude looks at 3 frames; bad clip = better prompt + regenerate
                  → failures retry, then fall back to the next provider
@@ -33,7 +33,7 @@ backup approval screen with preview, redo, resume and retry-publish buttons.
 | Claude (Sonnet writes + reviews, Haiku checks ~6-8 clips) | about $0.05-0.15 / video |
 | ElevenLabs voice (~500 characters) | ~$0.15 / video on Creator plan |
 | AI video clips, 6 scenes x 5-8 s | $3-10 / video depending on provider |
-| Stock-footage style (Pexels) | free clips |
+| Stock-footage style (Pixabay / Pexels) | free clips |
 | Cloudflare R2 storage | effectively free at this volume |
 
 At 3 videos a week in AI-clip style expect roughly $50-130 a month. The caps in Channel
@@ -78,7 +78,12 @@ names as you go.
   `KLING_SECRET_KEY` (buy a resource pack first).
 - **Runway**: dev.runwayml.com → create an API key, add credits. Set `RUNWAY_API_KEY`.
 - **Luma**: lumalabs.ai/dream-machine/api → key, add credits. Set `LUMA_API_KEY`.
-- **Pexels stock footage** (free, for the cheap style): pexels.com/api → `PEXELS_API_KEY`.
+- **Pixabay stock footage** (free, for the cheap Stock and Hybrid styles): create a free account at
+  pixabay.com, then open pixabay.com/api/docs while logged in and copy the key shown there into
+  Settings → *Pixabay API key* (or `PIXABAY_API_KEY`). Landscape clips are cropped to 9:16
+  automatically. No attribution is required.
+- **Pexels** works too if you already have a key (Pexels has paused new keys). Pixabay is tried
+  first, then Pexels.
 
 The order providers are tried is set on Settings → Channel → *Provider order*, e.g.
 `veo,kling,runway,luma`. Providers without keys are skipped automatically.
@@ -170,7 +175,7 @@ With `STORAGE_BACKEND=local` Instagram can't fetch the file, so use `INSTAGRAM_D
 
 Settings → Channel, voice & schedule → *Style*:
 - **Generative**: every scene is an AI clip. Best looking, costs the most.
-- **Stock**: Pexels footage picked by Claude's search queries. Nearly free.
+- **Stock**: Pixabay (or Pexels) footage picked by Claude's search queries. Nearly free.
 - **Hybrid**: stock first, AI clips only where stock fails.
 
 *Visual style* is added to every scene prompt, so set it once (e.g. "moody cinematic, teal and
@@ -196,7 +201,7 @@ config/                 Django settings, Celery app and beat schedule
 studio/models.py        ChannelConfig, ContentTheme, Video, Scene, CostEntry
 studio/tasks.py         the pipeline (script → scenes → voice → assemble → approve → publish)
 studio/services/llm.py  Claude: write, review, revise, frame QA (structured outputs)
-studio/services/providers/  Veo, Kling, Runway, Luma, Pexels, fake (offline test pattern)
+studio/services/providers/  Veo, Kling, Runway, Luma, Pixabay, Pexels, fake (offline test pattern)
 studio/services/media.py    FFmpeg validation, captions, assembly
 studio/services/telegram.py + studio/telegram_bot.py   approval bot
 studio/services/instagram.py  Reels publishing

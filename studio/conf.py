@@ -48,7 +48,10 @@ SPECS = [
     Spec("RUNWAY_MODEL", "Runway model", "video"),
     Spec("LUMA_API_KEY", "Luma API key", "video", "secret"),
     Spec("LUMA_MODEL", "Luma model", "video"),
-    Spec("PEXELS_API_KEY", "Pexels API key (free stock footage)", "video", "secret"),
+    Spec("PIXABAY_API_KEY", "Pixabay API key (free stock footage)", "video", "secret",
+         "Free: sign up at pixabay.com, then copy the key from pixabay.com/api/docs"),
+    Spec("PEXELS_API_KEY", "Pexels API key (free stock footage)", "video", "secret",
+         "Pexels has paused new keys; use Pixabay if you don't already have one."),
     Spec("SCENE_MAX_ATTEMPTS", "Max tries per scene", "video", "int"),
     # Voice
     Spec("ELEVENLABS_API_KEY", "ElevenLabs API key", "voice", "secret"),

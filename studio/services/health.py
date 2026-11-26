@@ -38,6 +38,18 @@ def run_checks(ping=True) -> list[tuple[str, bool, str]]:
                 f"will use: {', '.join(p.name for p in chain)}" if chain
                 else f"no key for any of: {', '.join(config.providers)}"))
 
+    if cfg.PIXABAY_API_KEY:
+        ok, detail = True, ""
+        if ping:
+            try:
+                r = requests.get("https://pixabay.com/api/videos/",
+                                 params={"key": cfg.PIXABAY_API_KEY, "q": "ocean", "per_page": 3}, timeout=10)
+                ok = r.ok
+                detail = f"key works ({r.json().get('totalHits', 0)} ocean clips)" if r.ok else f"HTTP {r.status_code}: {r.text[:100]}"
+            except (requests.RequestException, ValueError) as e:
+                ok, detail = False, str(e)[:160]
+        out.append(("Pixabay stock footage", ok, detail))
+
     if cfg.STORAGE_BACKEND == "local":
         out.append(("Storage", True, "local disk (fine for testing; Instagram can't fetch from it)"))
     else:

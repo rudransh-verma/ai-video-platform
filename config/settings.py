@@ -150,6 +150,7 @@ KLING_SECRET_KEY = env("KLING_SECRET_KEY")
 KLING_MODEL = env("KLING_MODEL", "kling-v2-1-master")
 KLING_BASE_URL = env("KLING_BASE_URL", "https://api-singapore.klingai.com")
 PEXELS_API_KEY = env("PEXELS_API_KEY")
+PIXABAY_API_KEY = env("PIXABAY_API_KEY")
 
 # Rough USD cost per generated second, used for budget caps. Tune to your plans.
 PROVIDER_COST_PER_SECOND = {
@@ -158,6 +159,7 @@ PROVIDER_COST_PER_SECOND = {
     "luma": env_float("COST_LUMA_PER_SEC", 0.08),
     "kling": env_float("COST_KLING_PER_SEC", 0.07),
     "pexels": 0.0,
+    "pixabay": 0.0,
     "fake": 0.0,
 }
 COST_ELEVENLABS_PER_1K_CHARS = env_float("COST_ELEVENLABS_PER_1K_CHARS", 0.30)

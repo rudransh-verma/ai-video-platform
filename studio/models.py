@@ -7,6 +7,9 @@ from django.db.models import Sum
 from django.utils import timezone
 
 
+STOCK_PROVIDERS = ("pixabay", "pexels")  # free stock footage, tried in this order
+
+
 class VideoStyle(models.TextChoices):
     GENERATIVE = "generative", "Faceless explainer, AI-generated clips"
     STOCK = "stock", "Faceless explainer, stock footage (cheap)"
@@ -29,7 +32,7 @@ class ChannelConfig(models.Model):
     scene_count = models.PositiveIntegerField(default=6)
     provider_order = models.CharField(
         max_length=200, default="veo,kling,runway,luma",
-        help_text="Comma-separated video providers in fallback order. Options: veo, kling, runway, luma, pexels.",
+        help_text="Comma-separated video providers in fallback order. Options: veo, kling, runway, luma, pixabay, pexels.",
     )
     elevenlabs_voice_id = models.CharField(max_length=80, default="21m00Tcm4TlvDq8EAFHz")
     voice_speed = models.FloatField(default=1.0, help_text="0.7 (slow) to 1.2 (fast).")
@@ -72,10 +75,10 @@ class ChannelConfig(models.Model):
     @property
     def providers(self):
         if self.style == VideoStyle.STOCK:
-            return ["pexels"]
+            return list(STOCK_PROVIDERS)
         order = [p.strip() for p in self.provider_order.split(",") if p.strip()]
         if self.style == VideoStyle.HYBRID:
-            return ["pexels"] + [p for p in order if p != "pexels"]
+            return list(STOCK_PROVIDERS) + [p for p in order if p not in STOCK_PROVIDERS]
         return order
 
 

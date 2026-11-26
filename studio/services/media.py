@@ -52,7 +52,7 @@ class Check:
     problems: list
 
 
-def validate_clip(path: Path, min_seconds: float = 2.0) -> Check:
+def validate_clip(path: Path, min_seconds: float = 2.0, allow_landscape: bool = False) -> Check:
     problems = []
     try:
         info = probe(path)
@@ -62,7 +62,7 @@ def validate_clip(path: Path, min_seconds: float = 2.0) -> Check:
         problems.append("no video stream")
     if info["duration"] < min_seconds:
         problems.append(f"too short ({info['duration']:.1f}s)")
-    if info["width"] and info["height"] and info["height"] <= info["width"]:
+    if not allow_landscape and info["width"] and info["height"] and info["height"] <= info["width"]:
         problems.append(f"not vertical ({info['width']}x{info['height']})")
     if info["height"] and info["height"] < 700:
         problems.append(f"resolution too low ({info['width']}x{info['height']})")

@@ -11,6 +11,7 @@ from .base import JobStatus, ProviderError, VideoProvider, check_response
 
 class PexelsProvider(VideoProvider):
     name = "pexels"
+    stock = True
     durations = (5, 10, 15, 20)
 
     def is_configured(self):

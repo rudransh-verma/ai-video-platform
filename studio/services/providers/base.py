@@ -26,6 +26,7 @@ class JobStatus:
 class VideoProvider:
     name = "base"
     durations = (5,)  # clip lengths the API accepts, seconds
+    stock = False  # stock footage may be landscape; it gets cropped to 9:16
 
     def is_configured(self) -> bool:
         raise NotImplementedError

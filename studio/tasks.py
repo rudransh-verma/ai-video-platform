@@ -256,7 +256,7 @@ def check_and_store_clip(scene, provider, status):
         provider.download(status, path)
     except Exception as e:  # noqa: BLE001
         return scene_attempt_failed(scene, provider.name, f"download failed: {e}")
-    check = media.validate_clip(path)
+    check = media.validate_clip(path, allow_landscape=getattr(provider, "stock", False))
     if not check.ok:
         return scene_attempt_failed(scene, provider.name, "validation: " + "; ".join(check.problems))
 

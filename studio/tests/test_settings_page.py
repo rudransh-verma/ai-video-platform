@@ -129,7 +129,7 @@ def test_schedule_tick_runs_once_on_scheduled_days(config, monkeypatch):
 def test_autofilled_password_is_rejected_not_saved(staff, settings):
     settings.ANTHROPIC_API_KEY = "sk-ant-api03-from-env"
     resp = keys_post(staff, ANTHROPIC_API_KEY="hunter2pass")  # browser autofilled the login password
-    assert resp.status_code == 200 and "start with sk-ant-api" in resp.content.decode()
+    assert resp.status_code == 200 and "start with sk-ant-" in resp.content.decode()
     assert not AppSetting.objects.filter(key="ANTHROPIC_API_KEY").exists()
     assert cfg.ANTHROPIC_API_KEY == "sk-ant-api03-from-env"
 
@@ -147,11 +147,10 @@ def test_key_fields_block_browser_autofill(staff):
     assert 'name="ANTHROPIC_API_KEY"' in page and 'autocomplete="new-password"' in page
 
 
-def test_login_tokens_rejected_and_flagged(staff, settings):
-    keys_post(staff, ANTHROPIC_API_KEY="sk-ant-usr01-abcdefghijkl")
-    assert not AppSetting.objects.filter(key="ANTHROPIC_API_KEY").exists()
-    settings.ANTHROPIC_API_KEY = "sk-ant-usr01-abcdefghijkl"  # same token in .env
+
+def test_non_anthropic_value_flagged_in_checks(staff, settings):
+    settings.ANTHROPIC_API_KEY = "hunter2password"
     from studio.services.health import run_checks
 
     claude = next(c for c in run_checks(ping=False) if c[0] == "Claude")
-    assert claude[1] is False and "sk-ant-usr" in claude[2]
+    assert claude[1] is False and "sk-ant-" in claude[2]

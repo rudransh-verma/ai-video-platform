@@ -54,7 +54,10 @@ def client():
 def _client(api_key):
     import anthropic
 
-    return anthropic.Anthropic(api_key=api_key, max_retries=4)
+    # Send the key as x-api-key only. Some SDK versions send api_key as "Authorization: Bearer",
+    # which the API rejects for some key types ("Invalid bearer token") while x-api-key works.
+    return anthropic.Anthropic(api_key=api_key, max_retries=4,
+                               default_headers={"X-Api-Key": api_key or "", "Authorization": anthropic.Omit()})
 
 
 def usage_cost(model: str, usage) -> float:

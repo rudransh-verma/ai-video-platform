@@ -196,10 +196,8 @@ def save(name: str, value):
     invalidate()
 
 
-KEY_PREFIXES = {"ANTHROPIC_API_KEY": ("sk-ant-api",)}
-ANTHROPIC_KEY_HELP = ("Anthropic API keys start with sk-ant-api (e.g. sk-ant-api03-...). Tokens starting with "
-                      "sk-ant-usr / sk-ant-oat are short-lived login tokens and stop working; sk-ant-admin keys "
-                      "can't make videos. Create a key at console.anthropic.com → API keys.")
+KEY_PREFIXES = {"ANTHROPIC_API_KEY": ("sk-ant-",)}
+ANTHROPIC_KEY_HELP = "Anthropic keys start with sk-ant-. Create one at console.anthropic.com → API keys."
 
 
 def key_problem(name: str, value: str):

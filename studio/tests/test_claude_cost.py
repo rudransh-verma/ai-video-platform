@@ -62,3 +62,22 @@ def test_frame_qa_can_be_turned_off(config, claude, http, settings):
     video = Video.objects.get(pk=tasks.scheduled_create_video())
     assert video.status == Video.Status.AWAITING_APPROVAL
     assert claude.count("FrameQA") == 0
+
+
+def test_key_sent_as_x_api_key_not_bearer(settings):
+    import httpx2
+
+    from studio.services import llm
+
+    seen = {}
+
+    def handler(request):
+        seen.update({k.lower(): v for k, v in request.headers.items()})
+        return httpx2.Response(200, json={"id": "m", "type": "message", "role": "assistant", "model": "x",
+                                          "content": [], "stop_reason": "end_turn", "stop_sequence": None,
+                                          "usage": {"input_tokens": 1, "output_tokens": 1}})
+
+    client = llm._client("sk-ant-usr-abc")
+    client = client.with_options(http_client=httpx2.Client(transport=httpx2.MockTransport(handler)))
+    client.messages.create(model="claude-haiku-5-5", max_tokens=5, messages=[{"role": "user", "content": "hi"}])
+    assert seen["x-api-key"] == "sk-ant-usr-abc" and "authorization" not in seen

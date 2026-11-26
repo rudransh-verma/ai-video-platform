@@ -97,7 +97,7 @@ def write_script(self, video_id):
 
     def step():
         set_status(video, S.SCRIPTING)
-        budget.check(video, settings.COST_CLAUDE_PER_CALL * 6)
+        budget.check(video, settings.COST_CLAUDE_PER_CALL * 2 * (1 + settings.CLAUDE_MAX_REWRITES))
         if video.theme is None:
             video.theme = pick_theme()
         recent = list(Video.objects.exclude(pk=video.pk).exclude(topic="").values_list("topic", flat=True)[:30])
@@ -226,6 +226,10 @@ def poll_scene(self, scene_id):
     check_and_store_clip(scene, provider, status)
 
 
+class _SkipQA(Exception):
+    pass
+
+
 def check_and_store_clip(scene, provider, status):
     video = scene.video
     config = ChannelConfig.get()
@@ -240,8 +244,10 @@ def check_and_store_clip(scene, provider, status):
 
     last_chance = scene.attempts >= settings.SCENE_MAX_ATTEMPTS
     try:
+        if not settings.FRAME_QA_ENABLED:
+            raise _SkipQA("frame QA turned off")
         budget.check(video, settings.COST_CLAUDE_PER_CALL)
-        qa = llm.judge_frames(media.grab_frames(path), scene.visual_prompt, config, video=video)
+        qa = llm.judge_frames([media.contact_sheet(path)], scene.visual_prompt, config, video=video)
         scene.qa_score, scene.qa_notes = qa.score, "; ".join(qa.problems)
         if qa.score < config.min_frame_score and not last_chance:
             # Not the provider's fault as such: rewrite the prompt and try again.
@@ -251,6 +257,8 @@ def check_and_store_clip(scene, provider, status):
                                         count_against_provider=False)
     except BudgetExceeded as e:
         return pause_for_budget(video, str(e))
+    except _SkipQA as e:
+        scene.qa_notes = str(e)
     except Exception as e:  # noqa: BLE001  (QA is a safety net; don't lose a good clip over it)
         log.warning("Frame QA skipped for scene %s: %s", scene.pk, e)
         scene.qa_notes = f"QA skipped: {e}"

@@ -51,20 +51,36 @@ def client():
     return anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY, max_retries=4)
 
 
-def _parse(schema, system: str, content, video=None, model=None, max_tokens=16000):
-    """One structured call. Server-side refusal fallback is on by default (CLAUDE_FALLBACKS)."""
+def usage_cost(model: str, usage) -> float:
+    """USD for one response, from its token usage."""
+    price_in, price_out = settings.CLAUDE_PRICES.get(model, max(settings.CLAUDE_PRICES.values()))
+    get = lambda name: getattr(usage, name, 0) or 0  # noqa: E731
+    tokens_in = get("input_tokens") + 1.25 * get("cache_creation_input_tokens") + 0.1 * get("cache_read_input_tokens")
+    return (tokens_in * price_in + get("output_tokens") * price_out) / 1_000_000
+
+
+def _parse(schema, system: str, content, *, effort: str, video=None, model=None, max_tokens=8000):
+    """One structured call. The system prompt is marked for caching so repeat calls with the same
+    channel brief (rewrites, reviews of the same channel) read it at a tenth of the price."""
+    model = model or settings.CLAUDE_MODEL
     kwargs = dict(
-        model=model or settings.CLAUDE_MODEL,
+        model=model,
         max_tokens=max_tokens,
-        system=system,
+        system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
         messages=[{"role": "user", "content": content}],
         output_format=schema,
-        output_config={"effort": settings.CLAUDE_EFFORT},
+        output_config={"effort": effort},
     )
-    if settings.CLAUDE_FALLBACKS:
+    if settings.CLAUDE_FALLBACKS and "haiku" not in model:  # Haiku has no server-side fallback
         kwargs.update(betas=["server-side-fallback-2026-07-01"], fallbacks="default")
     response = client().beta.messages.parse(**kwargs)
-    budget.record(video, "claude", settings.COST_CLAUDE_PER_CALL, schema.__name__)
+    served_by = getattr(response, "model", None) or model
+    usage = getattr(response, "usage", None)
+    cost = usage_cost(served_by, usage) if usage is not None else settings.COST_CLAUDE_PER_CALL
+    detail = ""
+    if usage is not None:
+        detail = f" ({getattr(usage, 'input_tokens', 0)} in / {getattr(usage, 'output_tokens', 0)} out)"
+    budget.record(video, "claude", cost, f"{schema.__name__} {served_by}{detail}")
     if response.stop_reason == "refusal":
         raise RuntimeError(f"Claude declined the request ({schema.__name__}).")
     if response.stop_reason == "max_tokens" or response.parsed_output is None:
@@ -91,68 +107,81 @@ WRITER_SYSTEM = (
     "across scenes, and must avoid on-image text, brand logos, and real identifiable people."
 )
 
+REVIEWER_SYSTEM = (
+    "You are a demanding short-form video editor and fact checker. Score honestly; 7 means "
+    "good enough to publish, 9+ is rare. Only list factual_concerns for claims that are actually false "
+    "or seriously misleading, not for simplifications that are fine for a 30-second explainer. Be brief."
+)
+
+
+def _writer_system(config):
+    return f"{WRITER_SYSTEM}\n\n{_channel_brief(config)}"
+
+
+def _acceptable(review, config):
+    return review.score >= config.min_script_score and not review.factual_concerns
+
 
 def write_script(config, theme, recent_topics, video=None, feedback: str = "") -> tuple[ScriptPlan, ScriptReview]:
-    """Write a script, have Claude review it, and rewrite up to twice until it clears min_script_score."""
+    """Write a script and have it reviewed. Rewrites at most CLAUDE_MAX_REWRITES times; keeps the best draft."""
     theme_text = f"Theme to draw from: {theme.title}. {theme.description}" if theme else "Choose any fitting topic."
     avoid = "\n".join(f"- {t}" for t in recent_topics) or "(none yet)"
-    base = (
-        f"{_channel_brief(config)}\n\n{theme_text}\n\nTopics already covered recently (pick something different):\n{avoid}"
-    )
+    base = f"{theme_text}\n\nTopics already covered recently (pick something different):\n{avoid}"
     if feedback:
         base += f"\n\nThe channel owner's notes on earlier attempts (follow them):\n{feedback}"
 
     prompt = base + "\n\nWrite the Reel."
-    plan = review = None
-    for attempt in range(3):
-        plan = _parse(ScriptPlan, WRITER_SYSTEM, prompt, video=video)
+    best = None
+    for attempt in range(1 + max(0, settings.CLAUDE_MAX_REWRITES)):
+        plan = _parse(ScriptPlan, _writer_system(config), prompt, effort=settings.CLAUDE_WRITER_EFFORT,
+                      video=video, max_tokens=12000)
         review = review_script(config, plan, video=video)
         log.info("Script attempt %s scored %s", attempt + 1, review.score)
-        if review.score >= config.min_script_score and not review.factual_concerns:
+        rank = (_acceptable(review, config), review.score)
+        if best is None or rank > best[0]:
+            best = (rank, plan, review)
+        if _acceptable(review, config):
             break
         prompt = (
             base
             + "\n\nA previous draft was reviewed. Write a better Reel that fixes these points.\n"
-            + f"Draft:\n{plan.model_dump_json(indent=1)}\n\nReview:\n{review.model_dump_json(indent=1)}"
+            + f"Draft:\n{plan.model_dump_json()}\n\nReview:\n{review.model_dump_json()}"
         )
-    return plan, review
+    return best[1], best[2]
 
 
 def review_script(config, plan: ScriptPlan, video=None) -> ScriptReview:
-    system = (
-        "You are a demanding short-form video editor and fact checker. Score honestly; 7 means "
-        "good enough to publish, 9+ is rare. Flag any claim that is false, unverifiable, or misleading."
-    )
-    content = f"{_channel_brief(config)}\n\nDraft Reel:\n{plan.model_dump_json(indent=1)}"
-    return _parse(ScriptReview, system, content, video=video)
+    system = f"{REVIEWER_SYSTEM}\n\n{_channel_brief(config)}"
+    return _parse(ScriptReview, system, f"Draft Reel:\n{plan.model_dump_json()}",
+                  effort=settings.CLAUDE_REVIEW_EFFORT, video=video, max_tokens=4000)
 
 
 def revise_script(config, current: dict, note: str, video=None) -> ScriptPlan:
     """Apply the owner's rejection note. Scenes whose visual_prompt stays identical keep their clips."""
     content = (
-        f"{_channel_brief(config)}\n\nCurrent Reel:\n{current}\n\nThe channel owner rejected it with this note:\n"
+        f"Current Reel:\n{current}\n\nThe channel owner rejected it with this note:\n"
         f"\"{note or 'No note given; make it clearly better.'}\"\n\n"
         "Return the full revised Reel. Keep any scene that does not need to change exactly as it is "
         "(same visual_prompt text) so its clip can be reused; change only what the note calls for."
     )
-    return _parse(ScriptPlan, WRITER_SYSTEM, content, video=video)
+    return _parse(ScriptPlan, _writer_system(config), content, effort=settings.CLAUDE_WRITER_EFFORT,
+                  video=video, max_tokens=12000)
+
+
+QA_SYSTEM = (
+    "You are a strict video QA reviewer. You get one image with frames from the start, middle and end of an "
+    "AI-generated clip, left to right. Reject clips with deformed anatomy, garbled text, watermarks, heavy "
+    "artifacts, or content that does not match the prompt. Be brief."
+)
 
 
 def judge_frames(frames: list[bytes], prompt: str, config, video=None) -> FrameQA:
-    content = []
-    for jpg in frames:
-        content.append(
-            {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
-                                          "data": base64.standard_b64encode(jpg).decode()}}
-        )
-    content.append(
-        {"type": "text", "text": (
-            f"These frames come from one AI-generated clip for a Reel.\nPrompt used: {prompt}\n"
-            f"Intended look: {config.visual_style}\nJudge whether the clip is usable."
-        )}
-    )
-    system = (
-        "You are a strict video QA reviewer. Reject clips with deformed anatomy, garbled text, watermarks, "
-        "heavy artifacts, or content that does not match the prompt."
-    )
-    return _parse(FrameQA, system, content, video=video, model=settings.CLAUDE_QA_MODEL, max_tokens=4000)
+    content = [
+        {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
+                                      "data": base64.standard_b64encode(jpg).decode()}}
+        for jpg in frames
+    ]
+    content.append({"type": "text", "text": f"Prompt used: {prompt}\nIntended look: {config.visual_style}\n"
+                                            "Is this clip usable?"})
+    return _parse(FrameQA, QA_SYSTEM, content, effort=settings.CLAUDE_QA_EFFORT, video=video,
+                  model=settings.CLAUDE_QA_MODEL, max_tokens=2000)

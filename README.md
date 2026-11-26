@@ -30,7 +30,7 @@ backup approval screen with preview, redo, resume and retry-publish buttons.
 | Item | Approx. |
 |---|---|
 | Railway (web + worker + beat + Postgres + Redis) | $10-20 / month |
-| Claude (script, review, ~8 frame checks per video) | $0.30-0.80 / video |
+| Claude (Sonnet writes + reviews, Haiku checks ~6-8 clips) | about $0.05-0.15 / video |
 | ElevenLabs voice (~500 characters) | ~$0.15 / video on Creator plan |
 | AI video clips, 6 scenes x 5-8 s | $3-10 / video depending on provider |
 | Stock-footage style (Pexels) | free clips |
@@ -49,7 +49,10 @@ names as you go.
 ### 1. Claude (Anthropic)
 1. Go to console.anthropic.com → API Keys → Create key.
 2. Add a few dollars of credit under Billing.
-3. Set `ANTHROPIC_API_KEY`. The default model is `claude-opus-5-5`.
+3. Set `ANTHROPIC_API_KEY`. By default Claude Sonnet 5.5 writes and reviews scripts and Claude
+   Haiku 5.5 checks clip frames, which keeps Claude at roughly $0.05-0.15 per video. For the
+   strongest writing set `CLAUDE_MODEL=claude-opus-5-5` (about twice the script cost). Every call's
+   real token cost is recorded and shown per video on the review page and in admin → Cost entries.
 
 ### 2. Video clips: pick at least one
 - **Google Veo** (best quality): aistudio.google.com → Get API key, on a project with billing

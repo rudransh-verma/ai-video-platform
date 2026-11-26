@@ -123,11 +123,25 @@ CELERY_BEAT_SCHEDULE = {
 }
 
 # ---------------------------------------------------------------- Claude
+# Cost-tuned defaults: Sonnet writes and reviews, Haiku checks frames. Switch CLAUDE_MODEL to
+# claude-opus-5-5 if you want the strongest writer (roughly 2x the script cost).
 ANTHROPIC_API_KEY = env("ANTHROPIC_API_KEY")
-CLAUDE_MODEL = env("CLAUDE_MODEL", "claude-opus-5-5")
-CLAUDE_QA_MODEL = env("CLAUDE_QA_MODEL", "claude-opus-5-5")
-CLAUDE_EFFORT = env("CLAUDE_EFFORT", "high")
-CLAUDE_FALLBACKS = env_bool("CLAUDE_FALLBACKS", True)  # server-side refusal fallback
+CLAUDE_MODEL = env("CLAUDE_MODEL", "claude-sonnet-5-5")
+CLAUDE_QA_MODEL = env("CLAUDE_QA_MODEL", "claude-haiku-5-5")
+CLAUDE_WRITER_EFFORT = env("CLAUDE_WRITER_EFFORT", "medium")
+CLAUDE_REVIEW_EFFORT = env("CLAUDE_REVIEW_EFFORT", "low")
+CLAUDE_QA_EFFORT = env("CLAUDE_QA_EFFORT", "low")
+CLAUDE_MAX_REWRITES = env_int("CLAUDE_MAX_REWRITES", 1)  # extra drafts if the review is weak
+CLAUDE_FALLBACKS = env_bool("CLAUDE_FALLBACKS", True)  # server-side refusal fallback (Sonnet/Opus only)
+FRAME_QA_ENABLED = env_bool("FRAME_QA_ENABLED", True)
+# USD per million tokens: (input, output). Cache writes bill 1.25x input, cache reads 0.1x input.
+CLAUDE_PRICES = {
+    "claude-opus-5-5": (4.0, 20.0),
+    "claude-opus-5": (5.0, 25.0),
+    "claude-sonnet-5-5": (2.0, 10.0),
+    "claude-sonnet-5": (2.0, 10.0),
+    "claude-haiku-5-5": (0.10, 0.50),
+}
 
 # ---------------------------------------------------------------- Video providers
 VEO_API_KEY = env("GEMINI_API_KEY")
@@ -152,7 +166,8 @@ PROVIDER_COST_PER_SECOND = {
     "fake": 0.0,
 }
 COST_ELEVENLABS_PER_1K_CHARS = env_float("COST_ELEVENLABS_PER_1K_CHARS", 0.30)
-COST_CLAUDE_PER_CALL = env_float("COST_CLAUDE_PER_CALL", 0.05)
+# Budget pre-check estimate for one Claude call; actual spend is recorded from token usage.
+COST_CLAUDE_PER_CALL = env_float("COST_CLAUDE_PER_CALL", 0.03)
 
 # ---------------------------------------------------------------- Voice
 ELEVENLABS_API_KEY = env("ELEVENLABS_API_KEY")

@@ -81,7 +81,9 @@ class FakeClaude:
         else:
             score = self.frame_scores.pop(0) if self.frame_scores else 9
             out = llm.FrameQA(score=score, problems=[] if score > 5 else ["warped"], improved_prompt="Better shot of Venus")
-        return SimpleNamespace(parsed_output=out, stop_reason="end_turn")
+        usage = SimpleNamespace(input_tokens=1000, output_tokens=2000, cache_creation_input_tokens=0,
+                                cache_read_input_tokens=0)
+        return SimpleNamespace(parsed_output=out, stop_reason="end_turn", model=kwargs["model"], usage=usage)
 
     def count(self, name):
         return sum(1 for n, _ in self.calls if n == name)

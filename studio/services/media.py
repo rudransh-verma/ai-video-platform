@@ -104,6 +104,24 @@ def grab_frames(path: Path, count: int = 3) -> list[bytes]:
     return frames
 
 
+def contact_sheet(path: Path, count: int = 3, width: int = 240) -> bytes:
+    """One small JPEG with `count` frames side by side: a single cheap image for frame QA."""
+    duration = probe(path)["duration"]
+    step = duration / (count + 1)
+    vf = f"fps=1/{step:.3f},scale={width}:-2,tile={count}x1"
+    proc = subprocess.run(
+        ["ffmpeg", "-loglevel", "error", "-ss", f"{step / 2:.2f}", "-i", str(path), "-vf", vf, "-frames:v", "1",
+         "-q:v", "4", "-f", "image2", "-c:v", "mjpeg", "pipe:1"],
+        capture_output=True,
+    )
+    if proc.returncode != 0 or not proc.stdout:
+        frames = grab_frames(path, 1)
+        if not frames:
+            raise MediaError("could not grab frames")
+        return frames[0]
+    return proc.stdout
+
+
 # ---------------------------------------------------------------- timing from voice alignment
 
 def scene_timings(narrations: list[str], alignment: dict, audio_seconds: float, tail: float = 0.6) -> list[float]:

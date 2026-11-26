@@ -124,3 +124,24 @@ def test_schedule_tick_runs_once_on_scheduled_days(config, monkeypatch):
     assert tasks.schedule_tick(wed_late + datetime.timedelta(minutes=5)) is None  # once per day
     assert tasks.schedule_tick(thu) is None
     assert len(started) == 1
+
+
+def test_autofilled_password_is_rejected_not_saved(staff, settings):
+    settings.ANTHROPIC_API_KEY = "sk-ant-from-env"
+    resp = keys_post(staff, ANTHROPIC_API_KEY="hunter2pass")  # browser autofilled the login password
+    assert resp.status_code == 200 and "doesn&#x27;t look like an Anthropic key" in resp.content.decode()
+    assert not AppSetting.objects.filter(key="ANTHROPIC_API_KEY").exists()
+    assert cfg.ANTHROPIC_API_KEY == "sk-ant-from-env"
+
+
+def test_masked_or_spaced_values_rejected(staff):
+    for bad in ("••••1234", "abc def ghi"):
+        keys_post(staff, ELEVENLABS_API_KEY=bad)
+        assert not AppSetting.objects.filter(key="ELEVENLABS_API_KEY").exists()
+    keys_post(staff, ELEVENLABS_API_KEY="  sk_elevenkey123  ")
+    assert cfg.ELEVENLABS_API_KEY == "sk_elevenkey123"
+
+
+def test_key_fields_block_browser_autofill(staff):
+    page = staff.get("/settings/?tab=keys").content.decode()
+    assert 'name="ANTHROPIC_API_KEY"' in page and 'autocomplete="new-password"' in page

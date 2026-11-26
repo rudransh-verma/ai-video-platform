@@ -70,7 +70,10 @@ class ChannelForm(forms.ModelForm):
 def _field_for(spec):
     kw = {"label": spec.label, "help_text": spec.help, "required": False}
     if spec.kind == "secret":
-        return forms.CharField(widget=forms.PasswordInput(render_value=False, attrs={"autocomplete": "off"}), **kw)
+        # "new-password" stops browsers autofilling your saved login password into a key field.
+        return forms.CharField(widget=forms.PasswordInput(render_value=False, attrs={
+            "autocomplete": "new-password", "autocapitalize": "off", "spellcheck": "false",
+            "data-lpignore": "true", "data-1p-ignore": "true"}), **kw)
     if spec.kind == "bool":
         return forms.BooleanField(**kw)
     if spec.kind == "int":
@@ -96,6 +99,18 @@ class KeysForm(forms.Form):
             elif not self.is_bound:
                 self.initial[spec.name] = current
             self.fields[spec.name].origin = "saved here" if spec.name in saved else ("from .env" if current not in (None, "") else "")
+
+    def clean(self):
+        data = super().clean()
+        for spec in SPECS:
+            value = (data.get(spec.name) or "").strip() if spec.kind == "secret" else None
+            if not value:
+                continue
+            data[spec.name] = value
+            problem = conf.key_problem(spec.name, value)
+            if problem:
+                self.add_error(spec.name, problem)
+        return data
 
     def sections(self):
         for key, title in SECTIONS:

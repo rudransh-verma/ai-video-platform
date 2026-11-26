@@ -70,7 +70,8 @@
 {% endif %}
 
 {% if tab == "keys" %}
-<form method="post">{% csrf_token %}<input type="hidden" name="tab" value="keys">
+<form method="post" autocomplete="off">{% csrf_token %}<input type="hidden" name="tab" value="keys">
+  {% if keys.errors %}<div class="msg" style="border-left-color:var(--bad)">Nothing was saved. Fix the fields marked in red below.</div>{% endif %}
   <div class="msg">Keys you save here are stored encrypted and never shown again in full. Anything left empty uses the value from your <code>.env</code> file. To change a key, type the new one; to remove it, tick Remove.</div>
   {% for title, rows in keys.sections %}
   <div class="card"><strong>{{ title }}</strong>

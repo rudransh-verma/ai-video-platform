@@ -196,6 +196,23 @@ def save(name: str, value):
     invalidate()
 
 
+KEY_PREFIXES = {"ANTHROPIC_API_KEY": ("sk-ant-",)}
+
+
+def key_problem(name: str, value: str):
+    """Catch values that can't be keys (e.g. a password the browser autofilled) before saving them."""
+    if "•" in value:
+        return "That's the masked placeholder, not a key. Paste the full key, or leave the field empty."
+    if any(c.isspace() for c in value):
+        return "Keys don't contain spaces. Paste just the key."
+    prefixes = KEY_PREFIXES.get(name)
+    if prefixes and not value.startswith(prefixes):
+        return f"This doesn't look like an Anthropic key (they start with {prefixes[0]}). If your browser filled this in, clear it."
+    if len(value) < 8:
+        return "Too short to be a key."
+    return None
+
+
 def mask(value) -> str:
     if not value:
         return ""

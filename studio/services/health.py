@@ -21,7 +21,11 @@ def run_checks(ping=True) -> list[tuple[str, bool, str]]:
             detail = f"{cfg.CLAUDE_MODEL} reachable"
         except Exception as e:  # noqa: BLE001
             ok, detail = False, str(e)[:160]
-    out.append(("Claude", ok, detail if ok or detail != "no key" else "add your Anthropic API key"))
+    from studio import conf
+
+    source = " (key saved on Settings page)" if "ANTHROPIC_API_KEY" in conf.overrides() else " (key from .env)"
+    out.append(("Claude", ok, (detail if ok or detail != "no key" else "add your Anthropic API key")
+                + (source if cfg.ANTHROPIC_API_KEY else "")))
 
     ok = bool(cfg.ELEVENLABS_API_KEY)
     detail = "" if ok else "add your ElevenLabs API key"

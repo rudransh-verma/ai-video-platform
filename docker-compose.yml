@@ -1,0 +1,32 @@
+# Local run: docker compose up --build   then open http://localhost:8000/admin
+services:
+  db:
+    image: postgres:16
+    environment: {POSTGRES_DB: reelforge, POSTGRES_USER: reelforge, POSTGRES_PASSWORD: reelforge}
+    volumes: [pgdata:/var/lib/postgresql/data]
+  redis:
+    image: redis:7
+  web:
+    build: .
+    env_file: .env
+    environment: &common
+      ROLE: web
+      DATABASE_URL: postgres://reelforge:reelforge@db:5432/reelforge
+      REDIS_URL: redis://redis:6379/0
+    ports: ["8000:8000"]
+    depends_on: [db, redis]
+    volumes: [media:/app/media]
+  worker:
+    build: .
+    env_file: .env
+    environment: {<<: *common, ROLE: worker}
+    depends_on: [web]
+    volumes: [media:/app/media, ./assets/music:/app/assets/music]
+  beat:
+    build: .
+    env_file: .env
+    environment: {<<: *common, ROLE: beat}
+    depends_on: [web]
+volumes:
+  pgdata:
+  media:

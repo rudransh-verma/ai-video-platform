@@ -1,0 +1,185 @@
+"""Django settings. Everything secret or deploy-specific comes from environment variables
+(see .env.example)."""
+import os
+from pathlib import Path
+
+import dj_database_url
+from celery.schedules import crontab
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+
+
+def env(name, default=None):
+    return os.environ.get(name, default)
+
+
+def env_bool(name, default=False):
+    return str(os.environ.get(name, str(default))).lower() in ("1", "true", "yes", "on")
+
+
+def env_float(name, default):
+    return float(os.environ.get(name, default))
+
+
+def env_int(name, default):
+    return int(os.environ.get(name, default))
+
+
+SECRET_KEY = env("DJANGO_SECRET_KEY", "dev-insecure-change-me")
+DEBUG = env_bool("DJANGO_DEBUG", False)
+ALLOWED_HOSTS = [h.strip() for h in env("DJANGO_ALLOWED_HOSTS", "*").split(",") if h.strip()]
+CSRF_TRUSTED_ORIGINS = [o.strip() for o in env("DJANGO_CSRF_TRUSTED_ORIGINS", "").split(",") if o.strip()]
+# The public https base URL of this app, used to register the Telegram webhook.
+PUBLIC_BASE_URL = env("PUBLIC_BASE_URL", "").rstrip("/")
+
+INSTALLED_APPS = [
+    "django.contrib.admin",
+    "django.contrib.auth",
+    "django.contrib.contenttypes",
+    "django.contrib.sessions",
+    "django.contrib.messages",
+    "django.contrib.staticfiles",
+    "studio",
+]
+
+MIDDLEWARE = [
+    "django.middleware.security.SecurityMiddleware",
+    "whitenoise.middleware.WhiteNoiseMiddleware",
+    "django.contrib.sessions.middleware.SessionMiddleware",
+    "django.middleware.common.CommonMiddleware",
+    "django.middleware.csrf.CsrfViewMiddleware",
+    "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "django.contrib.messages.middleware.MessageMiddleware",
+    "django.middleware.clickjacking.XFrameOptionsMiddleware",
+]
+
+ROOT_URLCONF = "config.urls"
+TEMPLATES = [
+    {
+        "BACKEND": "django.template.backends.django.DjangoTemplates",
+        "DIRS": [],
+        "APP_DIRS": True,
+        "OPTIONS": {
+            "context_processors": [
+                "django.template.context_processors.request",
+                "django.contrib.auth.context_processors.auth",
+                "django.contrib.messages.context_processors.messages",
+            ]
+        },
+    }
+]
+WSGI_APPLICATION = "config.wsgi.application"
+
+DATABASES = {
+    "default": dj_database_url.config(
+        default=env("DATABASE_URL", f"sqlite:///{BASE_DIR / 'db.sqlite3'}"), conn_max_age=600
+    )
+}
+DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+LANGUAGE_CODE = "en-us"
+TIME_ZONE = env("TIME_ZONE", "Asia/Kolkata")
+USE_I18N = True
+USE_TZ = True
+
+STATIC_URL = "static/"
+STATIC_ROOT = BASE_DIR / "staticfiles"
+STORAGES = {
+    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    "staticfiles": {"BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"},
+}
+MEDIA_ROOT = Path(env("MEDIA_ROOT", BASE_DIR / "media"))
+WORK_DIR = Path(env("WORK_DIR", "/tmp/reelforge"))
+
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "handlers": {"console": {"class": "logging.StreamHandler"}},
+    "root": {"handlers": ["console"], "level": env("LOG_LEVEL", "INFO")},
+}
+
+# ---------------------------------------------------------------- Celery
+CELERY_BROKER_URL = env("REDIS_URL", "redis://localhost:6379/0")
+CELERY_RESULT_BACKEND = None  # pipeline state lives in Postgres, not in Celery results
+CELERY_TASK_ALWAYS_EAGER = env_bool("CELERY_TASK_ALWAYS_EAGER", False)
+CELERY_TASK_EAGER_PROPAGATES = True
+CELERY_TASK_ACKS_LATE = True
+CELERY_WORKER_PREFETCH_MULTIPLIER = 1
+CELERY_TIMEZONE = TIME_ZONE
+
+# When new videos get made. Default: 09:00 Mon, Wed, Fri (in TIME_ZONE).
+_cron = env("VIDEO_SCHEDULE_CRON", "0 9 * * 1,3,5").split()
+CELERY_BEAT_SCHEDULE = {
+    "create-scheduled-video": {
+        "task": "studio.tasks.scheduled_create_video",
+        "schedule": crontab(minute=_cron[0], hour=_cron[1], day_of_month=_cron[2],
+                            month_of_year=_cron[3], day_of_week=_cron[4]),
+    },
+    "auto-approve-stale": {"task": "studio.tasks.auto_approve_stale", "schedule": crontab(minute="*/15")},
+    "resume-stuck-work": {"task": "studio.tasks.watchdog", "schedule": crontab(minute="*/10")},
+}
+
+# ---------------------------------------------------------------- Claude
+ANTHROPIC_API_KEY = env("ANTHROPIC_API_KEY")
+CLAUDE_MODEL = env("CLAUDE_MODEL", "claude-opus-5-5")
+CLAUDE_QA_MODEL = env("CLAUDE_QA_MODEL", "claude-opus-5-5")
+CLAUDE_EFFORT = env("CLAUDE_EFFORT", "high")
+CLAUDE_FALLBACKS = env_bool("CLAUDE_FALLBACKS", True)  # server-side refusal fallback
+
+# ---------------------------------------------------------------- Video providers
+VEO_API_KEY = env("GEMINI_API_KEY")
+VEO_MODEL = env("VEO_MODEL", "veo-3.1-fast-generate-preview")
+RUNWAY_API_KEY = env("RUNWAY_API_KEY")
+RUNWAY_MODEL = env("RUNWAY_MODEL", "gen4.5")
+LUMA_API_KEY = env("LUMA_API_KEY")
+LUMA_MODEL = env("LUMA_MODEL", "ray-2")
+KLING_ACCESS_KEY = env("KLING_ACCESS_KEY")
+KLING_SECRET_KEY = env("KLING_SECRET_KEY")
+KLING_MODEL = env("KLING_MODEL", "kling-v2-1-master")
+KLING_BASE_URL = env("KLING_BASE_URL", "https://api-singapore.klingai.com")
+PEXELS_API_KEY = env("PEXELS_API_KEY")
+
+# Rough USD cost per generated second, used for budget caps. Tune to your plans.
+PROVIDER_COST_PER_SECOND = {
+    "veo": env_float("COST_VEO_PER_SEC", 0.15),
+    "runway": env_float("COST_RUNWAY_PER_SEC", 0.12),
+    "luma": env_float("COST_LUMA_PER_SEC", 0.08),
+    "kling": env_float("COST_KLING_PER_SEC", 0.07),
+    "pexels": 0.0,
+    "fake": 0.0,
+}
+COST_ELEVENLABS_PER_1K_CHARS = env_float("COST_ELEVENLABS_PER_1K_CHARS", 0.30)
+COST_CLAUDE_PER_CALL = env_float("COST_CLAUDE_PER_CALL", 0.05)
+
+# ---------------------------------------------------------------- Voice
+ELEVENLABS_API_KEY = env("ELEVENLABS_API_KEY")
+ELEVENLABS_MODEL = env("ELEVENLABS_MODEL", "eleven_multilingual_v2")
+
+# ---------------------------------------------------------------- Storage (S3 / Cloudflare R2)
+STORAGE_BACKEND = env("STORAGE_BACKEND", "s3")  # "s3" or "local"
+S3_BUCKET = env("S3_BUCKET")
+S3_ENDPOINT_URL = env("S3_ENDPOINT_URL")  # R2: https://<account>.r2.cloudflarestorage.com
+S3_ACCESS_KEY_ID = env("S3_ACCESS_KEY_ID")
+S3_SECRET_ACCESS_KEY = env("S3_SECRET_ACCESS_KEY")
+S3_REGION = env("S3_REGION", "auto")
+STORAGE_PUBLIC_BASE_URL = env("STORAGE_PUBLIC_BASE_URL", "").rstrip("/")
+
+# ---------------------------------------------------------------- Telegram
+TELEGRAM_BOT_TOKEN = env("TELEGRAM_BOT_TOKEN")
+TELEGRAM_CHAT_ID = env("TELEGRAM_CHAT_ID")  # only this chat may approve
+TELEGRAM_WEBHOOK_SECRET = env("TELEGRAM_WEBHOOK_SECRET", "change-me")
+
+# ---------------------------------------------------------------- Instagram
+INSTAGRAM_USER_ID = env("INSTAGRAM_USER_ID")
+INSTAGRAM_ACCESS_TOKEN = env("INSTAGRAM_ACCESS_TOKEN")
+GRAPH_API_VERSION = env("GRAPH_API_VERSION", "v21.0")
+INSTAGRAM_DRY_RUN = env_bool("INSTAGRAM_DRY_RUN", False)
+
+# ---------------------------------------------------------------- Pipeline tuning
+SCENE_MAX_ATTEMPTS = env_int("SCENE_MAX_ATTEMPTS", 4)
+SCENE_POLL_SECONDS = env_int("SCENE_POLL_SECONDS", 20)
+SCENE_POLL_TIMEOUT_SECONDS = env_int("SCENE_POLL_TIMEOUT_SECONDS", 1200)
+FONT_PATH = env("FONT_PATH", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf")
+MUSIC_DIR = Path(env("MUSIC_DIR", BASE_DIR / "assets" / "music"))

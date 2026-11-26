@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.env
+db.sqlite3
+media/
+staticfiles/
+.pytest_cache/
+.venv/
+assets/music/*
+!assets/music/README.md

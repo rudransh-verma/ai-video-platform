@@ -1,0 +1,212 @@
+from datetime import timedelta
+from decimal import Decimal
+
+from django.db import models
+from django.db.models import Sum
+from django.utils import timezone
+
+
+class VideoStyle(models.TextChoices):
+    GENERATIVE = "generative", "Faceless explainer, AI-generated clips"
+    STOCK = "stock", "Faceless explainer, stock footage (cheap)"
+    HYBRID = "hybrid", "Stock footage first, AI clips when stock is weak"
+
+
+class ChannelConfig(models.Model):
+    """Singleton with everything that shapes the channel. Edit it in Django admin."""
+
+    name = models.CharField(max_length=120, default="My channel")
+    niche = models.CharField(max_length=300, default="Surprising science and history facts")
+    audience = models.CharField(max_length=300, default="Curious adults, 18-35, scrolling Reels")
+    tone = models.CharField(max_length=200, default="Energetic, clear, a little witty. No clickbait lies.")
+    language = models.CharField(max_length=40, default="English")
+    style = models.CharField(max_length=20, choices=VideoStyle.choices, default=VideoStyle.GENERATIVE)
+    visual_style = models.CharField(
+        max_length=300, default="Cinematic, vivid colour, shallow depth of field, vertical 9:16 framing"
+    )
+    target_seconds = models.PositiveIntegerField(default=30)
+    scene_count = models.PositiveIntegerField(default=6)
+    provider_order = models.CharField(
+        max_length=200, default="veo,kling,runway,luma",
+        help_text="Comma-separated video providers in fallback order. Options: veo, kling, runway, luma, pexels.",
+    )
+    elevenlabs_voice_id = models.CharField(max_length=80, default="21m00Tcm4TlvDq8EAFHz")
+    music_volume = models.FloatField(default=0.12)
+    caption_footer = models.TextField(blank=True, default="", help_text="Appended to every Instagram caption.")
+    base_hashtags = models.CharField(max_length=300, blank=True, default="")
+    min_script_score = models.PositiveIntegerField(default=7, help_text="Claude self-review score (1-10) needed.")
+    min_frame_score = models.PositiveIntegerField(default=6, help_text="Claude frame QA score (1-10) needed.")
+    per_video_cap_usd = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal("15.00"))
+    weekly_cap_usd = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal("40.00"))
+    auto_approve_hours = models.PositiveIntegerField(
+        default=0, help_text="Publish automatically if nobody answers within this many hours. 0 = never."
+    )
+    enabled = models.BooleanField(default=True, help_text="Turn off to stop scheduled videos.")
+
+    class Meta:
+        verbose_name = "Channel settings"
+        verbose_name_plural = "Channel settings"
+
+    def __str__(self):
+        return self.name
+
+    @classmethod
+    def get(cls):
+        obj, _ = cls.objects.get_or_create(pk=1)
+        return obj
+
+    @property
+    def providers(self):
+        if self.style == VideoStyle.STOCK:
+            return ["pexels"]
+        order = [p.strip() for p in self.provider_order.split(",") if p.strip()]
+        if self.style == VideoStyle.HYBRID:
+            return ["pexels"] + [p for p in order if p != "pexels"]
+        return order
+
+
+class ContentTheme(models.Model):
+    """Topics Claude rotates through. Weight makes a theme come up more often."""
+
+    title = models.CharField(max_length=200)
+    description = models.TextField(blank=True)
+    weight = models.PositiveIntegerField(default=1)
+    active = models.BooleanField(default=True)
+
+    def __str__(self):
+        return self.title
+
+
+class Video(models.Model):
+    class Status(models.TextChoices):
+        PLANNED = "planned"
+        SCRIPTING = "scripting"
+        GENERATING = "generating"
+        ASSEMBLING = "assembling"
+        AWAITING_APPROVAL = "awaiting_approval"
+        APPROVED = "approved"
+        PUBLISHING = "publishing"
+        PUBLISHED = "published"
+        REJECTED = "rejected"
+        PAUSED_BUDGET = "paused_budget"
+        FAILED = "failed"
+
+    status = models.CharField(max_length=30, choices=Status.choices, default=Status.PLANNED, db_index=True)
+    theme = models.ForeignKey(ContentTheme, null=True, blank=True, on_delete=models.SET_NULL)
+    style = models.CharField(max_length=20, choices=VideoStyle.choices, default=VideoStyle.GENERATIVE)
+    topic = models.CharField(max_length=300, blank=True)
+    title = models.CharField(max_length=300, blank=True)
+    hook = models.TextField(blank=True)
+    script = models.JSONField(default=dict, blank=True)
+    caption = models.TextField(blank=True)
+    hashtags = models.JSONField(default=list, blank=True)
+    script_score = models.IntegerField(null=True, blank=True)
+    revision = models.PositiveIntegerField(default=1)
+    feedback = models.TextField(blank=True, help_text="Your notes from rejections, newest last.")
+
+    voiceover_key = models.CharField(max_length=500, blank=True)
+    voiceover_alignment = models.JSONField(default=dict, blank=True)
+    voiceover_ready = models.BooleanField(default=False)
+
+    final_key = models.CharField(max_length=500, blank=True)
+    final_url = models.URLField(max_length=1000, blank=True)
+    duration_seconds = models.FloatField(null=True, blank=True)
+
+    telegram_message_id = models.BigIntegerField(null=True, blank=True)
+    approval_requested_at = models.DateTimeField(null=True, blank=True)
+    approved_at = models.DateTimeField(null=True, blank=True)
+
+    instagram_container_id = models.CharField(max_length=100, blank=True)
+    instagram_media_id = models.CharField(max_length=100, blank=True)
+    instagram_permalink = models.URLField(max_length=500, blank=True)
+    published_at = models.DateTimeField(null=True, blank=True)
+
+    error = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"#{self.pk} {self.title or self.topic or '(untitled)'}"
+
+    @property
+    def spent_usd(self):
+        return self.costs.aggregate(t=Sum("amount_usd"))["t"] or Decimal("0")
+
+    def full_caption(self, config=None):
+        config = config or ChannelConfig.get()
+        tags = list(self.hashtags or [])
+        tags += [t for t in config.base_hashtags.split() if t]
+        seen, ordered = set(), []
+        for t in tags:
+            t = t if t.startswith("#") else f"#{t}"
+            if t.lower() not in seen:
+                seen.add(t.lower())
+                ordered.append(t)
+        parts = [self.caption.strip()]
+        if config.caption_footer.strip():
+            parts.append(config.caption_footer.strip())
+        if ordered:
+            parts.append(" ".join(ordered[:25]))  # Instagram allows at most 30
+        return "\n\n".join(p for p in parts if p)[:2200]
+
+
+class Scene(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "pending"
+        SUBMITTED = "submitted"
+        READY = "ready"
+        FAILED = "failed"
+
+    video = models.ForeignKey(Video, related_name="scenes", on_delete=models.CASCADE)
+    index = models.PositiveIntegerField()
+    narration = models.TextField()
+    visual_prompt = models.TextField()
+    stock_query = models.CharField(max_length=200, blank=True)
+    on_screen_text = models.CharField(max_length=200, blank=True)
+    target_seconds = models.FloatField(default=5)
+
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING, db_index=True)
+    provider = models.CharField(max_length=30, blank=True)
+    external_job_id = models.CharField(max_length=300, blank=True)
+    submitted_at = models.DateTimeField(null=True, blank=True)
+    attempts = models.PositiveIntegerField(default=0)
+    provider_failures = models.JSONField(default=dict, blank=True)
+    clip_key = models.CharField(max_length=500, blank=True)
+    qa_score = models.IntegerField(null=True, blank=True)
+    qa_notes = models.TextField(blank=True)
+    error = models.TextField(blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["video", "index"]
+        unique_together = [("video", "index")]
+
+    def __str__(self):
+        return f"Video {self.video_id} scene {self.index}"
+
+
+class CostEntry(models.Model):
+    video = models.ForeignKey(Video, related_name="costs", null=True, on_delete=models.SET_NULL)
+    service = models.CharField(max_length=40)
+    description = models.CharField(max_length=300, blank=True)
+    amount_usd = models.DecimalField(max_digits=10, decimal_places=4)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        verbose_name_plural = "Cost entries"
+
+    @classmethod
+    def spent_last_7_days(cls):
+        since = timezone.now() - timedelta(days=7)
+        return cls.objects.filter(created_at__gte=since).aggregate(t=Sum("amount_usd"))["t"] or Decimal("0")
+
+
+class TelegramState(models.Model):
+    """Remembers that we're waiting for a rejection note from the user."""
+
+    chat_id = models.CharField(max_length=50, unique=True)
+    awaiting_note_for = models.ForeignKey(Video, null=True, blank=True, on_delete=models.SET_NULL)
+    prompt_message_id = models.BigIntegerField(null=True, blank=True)

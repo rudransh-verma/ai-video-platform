@@ -1,0 +1,68 @@
+"""File storage on S3-compatible object storage (AWS S3 or Cloudflare R2), or local disk for dev.
+
+Instagram fetches the final video from a public URL, so in production the bucket (or at least the
+`final/` prefix) needs a public URL: R2 "public bucket" / custom domain, or S3 public-read objects.
+"""
+import shutil
+from functools import lru_cache
+from pathlib import Path
+
+from django.conf import settings
+
+
+@lru_cache(maxsize=1)
+def _s3():
+    import boto3
+
+    return boto3.client(
+        "s3",
+        endpoint_url=settings.S3_ENDPOINT_URL or None,
+        aws_access_key_id=settings.S3_ACCESS_KEY_ID,
+        aws_secret_access_key=settings.S3_SECRET_ACCESS_KEY,
+        region_name=settings.S3_REGION,
+    )
+
+
+def _local_path(key: str) -> Path:
+    path = Path(settings.MEDIA_ROOT) / key
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def upload(local_path, key: str, content_type: str = "application/octet-stream") -> str:
+    if settings.STORAGE_BACKEND == "local":
+        shutil.copyfile(local_path, _local_path(key))
+    else:
+        _s3().upload_file(str(local_path), settings.S3_BUCKET, key, ExtraArgs={"ContentType": content_type})
+    return key
+
+
+def download(key: str, local_path) -> Path:
+    local_path = Path(local_path)
+    local_path.parent.mkdir(parents=True, exist_ok=True)
+    if settings.STORAGE_BACKEND == "local":
+        shutil.copyfile(_local_path(key), local_path)
+    else:
+        _s3().download_file(settings.S3_BUCKET, key, str(local_path))
+    return local_path
+
+
+def public_url(key: str) -> str:
+    if settings.STORAGE_PUBLIC_BASE_URL:
+        return f"{settings.STORAGE_PUBLIC_BASE_URL}/{key}"
+    if settings.STORAGE_BACKEND == "local":
+        return f"file://{_local_path(key)}"
+    # Fallback: a presigned URL valid for 7 days (works for Instagram and Telegram fetching).
+    return _s3().generate_presigned_url(
+        "get_object", Params={"Bucket": settings.S3_BUCKET, "Key": key}, ExpiresIn=7 * 24 * 3600
+    )
+
+
+def list_keys(prefix: str) -> list[str]:
+    if settings.STORAGE_BACKEND == "local":
+        base = Path(settings.MEDIA_ROOT) / prefix
+        if not base.exists():
+            return []
+        return [str(p.relative_to(settings.MEDIA_ROOT)) for p in base.rglob("*") if p.is_file()]
+    resp = _s3().list_objects_v2(Bucket=settings.S3_BUCKET, Prefix=prefix)
+    return [o["Key"] for o in resp.get("Contents", [])]

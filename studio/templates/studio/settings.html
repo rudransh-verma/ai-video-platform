@@ -1,0 +1,109 @@
+{% extends "studio/base.html" %}
+{% block title %}Settings{% endblock %}
+{% block content %}
+<style>
+  .tabs { display:flex; gap:4px; flex-wrap:wrap; margin-bottom:16px; }
+  .tabs a { padding:8px 14px; border-radius:8px; text-decoration:none; color:var(--ink); border:1px solid var(--line); background:var(--card); }
+  .tabs a.on { background:var(--ink); color:var(--bg); border-color:var(--ink); }
+  .field { margin:12px 0; }
+  .field label { display:block; font-weight:600; font-size:14px; margin-bottom:4px; }
+  .field input[type=text], .field input[type=password], .field input[type=number], .field input[type=time], .field select, .field textarea {
+    width:100%; font:inherit; padding:8px; border-radius:8px; border:1px solid var(--line); background:var(--bg); color:var(--ink); }
+  .field .help { color:var(--muted); font-size:13px; margin-top:2px; }
+  .field .err { color:var(--bad); font-size:13px; }
+  .origin { font-weight:400; font-size:12px; color:var(--muted); margin-left:6px; }
+  .days ul { list-style:none; display:flex; gap:12px; flex-wrap:wrap; padding:0; margin:0; }
+  .days label { font-weight:400; display:inline; }
+  .two { display:grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap:0 16px; }
+  table.themes { width:100%; border-collapse:collapse; }
+  table.themes td { padding:6px 4px; vertical-align:top; border-bottom:1px solid var(--line); }
+  table.themes input[type=text], table.themes textarea, table.themes input[type=number] { width:100%; font:inherit; padding:6px; border-radius:6px; border:1px solid var(--line); background:var(--bg); color:var(--ink); }
+  .ok { color:var(--ok); font-weight:600; } .bad { color:var(--bad); font-weight:600; }
+  .sticky { position:sticky; bottom:0; background:var(--bg); padding:12px 0; }
+  @media (max-width: 720px) { table.themes thead { display:none; } table.themes td { display:block; border:0; } table.themes tr { display:block; border-bottom:1px solid var(--line); padding:8px 0; } }
+</style>
+
+<div class="tabs">
+  <a href="?tab=channel" class="{% if tab == 'channel' %}on{% endif %}">Channel, voice &amp; schedule</a>
+  <a href="?tab=themes" class="{% if tab == 'themes' %}on{% endif %}">Topics</a>
+  <a href="?tab=keys" class="{% if tab == 'keys' %}on{% endif %}">API keys &amp; services</a>
+  <a href="?tab=status" class="{% if tab == 'status' %}on{% endif %}">Check connections</a>
+</div>
+
+{% if tab == "channel" %}
+<form method="post">{% csrf_token %}<input type="hidden" name="tab" value="channel">
+  {% if form.non_field_errors %}<div class="msg">{{ form.non_field_errors }}</div>{% endif %}
+  {% for title, fields in groups %}
+  <div class="card"><strong>{{ title }}</strong>
+    {% if title == "Schedule" %}<div class="muted">Times are in {{ time_zone }}.</div>{% endif %}
+    {% if title == "Voice" %}<div class="muted">Find voice IDs in the ElevenLabs Voice Library. Speed: 0.7 slow to 1.2 fast.</div>{% endif %}
+    <div class="two">
+    {% for f in fields %}
+      <div class="field {% if f.name == 'schedule_days' %}days{% endif %}">
+        <label for="{{ f.id_for_label }}">{{ f.label }}</label>{{ f }}
+        {% if f.help_text %}<div class="help">{{ f.help_text }}</div>{% endif %}
+        {% for e in f.errors %}<div class="err">{{ e }}</div>{% endfor %}
+      </div>
+    {% endfor %}
+    </div>
+  </div>
+  {% endfor %}
+  <div class="sticky"><button class="approve">Save channel settings</button></div>
+</form>
+{% endif %}
+
+{% if tab == "themes" %}
+<form method="post" class="card">{% csrf_token %}<input type="hidden" name="tab" value="themes">
+  <strong>Topics Claude picks from</strong>
+  <div class="muted">Higher weight means the topic comes up more often. Untick Active to pause one.</div>
+  {{ themes.management_form }}
+  <table class="themes"><thead><tr><th>Topic</th><th>Description</th><th>Weight</th><th>Active</th><th>Delete</th></tr></thead>
+  <tbody>
+  {% for f in themes %}
+    <tr>{% for h in f.hidden_fields %}{{ h }}{% endfor %}
+      <td>{{ f.title }}{{ f.title.errors }}</td><td>{{ f.description }}</td><td>{{ f.weight }}</td><td>{{ f.active }}</td>
+      <td>{% if f.instance.pk %}{{ f.DELETE }}{% endif %}</td></tr>
+  {% endfor %}
+  </tbody></table>
+  <p><button class="approve">Save topics</button></p>
+</form>
+{% endif %}
+
+{% if tab == "keys" %}
+<form method="post">{% csrf_token %}<input type="hidden" name="tab" value="keys">
+  <div class="msg">Keys you save here are stored encrypted and never shown again in full. Anything left empty uses the value from your <code>.env</code> file. To change a key, type the new one; to remove it, tick Remove.</div>
+  {% for title, rows in keys.sections %}
+  <div class="card"><strong>{{ title }}</strong>
+    <div class="two">
+    {% for f, clear, origin in rows %}
+      <div class="field">
+        <label for="{{ f.id_for_label }}">{{ f.label }}{% if origin %}<span class="origin">{{ origin }}</span>{% endif %}</label>
+        {{ f }}
+        {% if clear and origin == "saved here" %}<label style="font-weight:400">{{ clear }} Remove</label>{% endif %}
+        {% if f.help_text %}<div class="help">{{ f.help_text }}</div>{% endif %}
+        {% for e in f.errors %}<div class="err">{{ e }}</div>{% endfor %}
+      </div>
+    {% endfor %}
+    </div>
+    {% if title == "Telegram (optional)" %}
+    <button form="webhook-form">Connect Telegram bot</button>
+    {% endif %}
+  </div>
+  {% endfor %}
+  <div class="sticky"><button class="approve">Save keys and services</button></div>
+</form>
+<form id="webhook-form" method="post">{% csrf_token %}<input type="hidden" name="tab" value="webhook"></form>
+<p class="muted">These can only be set in <code>.env</code> / Railway variables, because the app needs them to start: DJANGO_SECRET_KEY, DATABASE_URL, REDIS_URL, DJANGO_ALLOWED_HOSTS, PUBLIC_BASE_URL, TIME_ZONE.</p>
+{% endif %}
+
+{% if tab == "status" %}
+<div class="card"><strong>Connections</strong>
+  <ul class="list">
+  {% for label, ok, detail in checks %}
+    <li><span>{{ label }}</span><span>{% if ok %}<span class="ok">OK</span>{% else %}<span class="bad">Needs attention</span>{% endif %} <span class="muted">{{ detail }}</span></span></li>
+  {% endfor %}
+  </ul>
+  <p><a class="btn" href="?tab=status">Check again</a></p>
+</div>
+{% endif %}
+{% endblock %}

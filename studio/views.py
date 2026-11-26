@@ -6,6 +6,8 @@ import re
 from pathlib import Path
 
 from django.conf import settings
+
+from studio.conf import cfg
 from django.http import FileResponse, Http404, HttpResponse, HttpResponseForbidden, JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
@@ -23,7 +25,7 @@ def health(request):
 @require_POST
 def telegram_webhook(request, secret):
     header = request.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
-    expected = settings.TELEGRAM_WEBHOOK_SECRET
+    expected = cfg.TELEGRAM_WEBHOOK_SECRET
     if not (hmac.compare_digest(secret, expected) and hmac.compare_digest(header, expected)):
         return HttpResponseForbidden()
     try:
@@ -36,7 +38,7 @@ def telegram_webhook(request, secret):
 def media_file(request, path):
     """Serves files when STORAGE_BACKEND=local, with byte-range support so browsers can play and seek
     video. In production files come from S3/R2 instead and this returns 404."""
-    if settings.STORAGE_BACKEND != "local":
+    if cfg.STORAGE_BACKEND != "local":
         raise Http404
     root = Path(settings.MEDIA_ROOT).resolve()
     full = (root / path).resolve()

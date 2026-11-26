@@ -8,6 +8,8 @@ from pathlib import Path
 
 from celery import shared_task
 from django.conf import settings
+
+from studio.conf import cfg
 from django.db import transaction
 from django.utils import timezone
 
@@ -74,6 +76,22 @@ def scheduled_create_video():
     return start_video().pk
 
 
+@shared_task
+def schedule_tick(now=None):
+    """Runs every few minutes. Starts today's video once the scheduled day and time have come.
+    The schedule is edited on the Settings page."""
+    now = timezone.localtime(now)
+    with transaction.atomic():
+        config = ChannelConfig.objects.select_for_update().get(pk=ChannelConfig.get().pk)
+        due = (config.enabled and now.weekday() in config.schedule_weekdays
+               and now.time() >= config.schedule_time and config.last_scheduled_on != now.date())
+        if not due:
+            return None
+        config.last_scheduled_on = now.date()
+        config.save(update_fields=["last_scheduled_on"])
+    return start_video().pk
+
+
 def pick_theme():
     themes = list(ContentTheme.objects.filter(active=True))
     if not themes:
@@ -97,7 +115,7 @@ def write_script(self, video_id):
 
     def step():
         set_status(video, S.SCRIPTING)
-        budget.check(video, settings.COST_CLAUDE_PER_CALL * 2 * (1 + settings.CLAUDE_MAX_REWRITES))
+        budget.check(video, settings.COST_CLAUDE_PER_CALL * 2 * (1 + cfg.CLAUDE_MAX_REWRITES))
         if video.theme is None:
             video.theme = pick_theme()
         recent = list(Video.objects.exclude(pk=video.pk).exclude(topic="").values_list("topic", flat=True)[:30])
@@ -134,7 +152,7 @@ def generate_voiceover(self, video_id):
     def step():
         text = " ".join(s.narration.strip() for s in video.scenes.order_by("index"))
         dest = workdir(video) / f"voice_r{video.revision}.mp3"
-        alignment = voice.synthesize(text, config.elevenlabs_voice_id, dest, video=video)
+        alignment = voice.synthesize(text, config, dest, video=video)
         video.voiceover_key = storage.upload(dest, f"voice/{video.pk}/r{video.revision}.mp3", "audio/mpeg")
         video.voiceover_alignment = alignment
         video.voiceover_ready = True
@@ -161,7 +179,7 @@ def generate_scene(self, scene_id):
     if scene.status != Scene.Status.PENDING or video.status != S.GENERATING:
         return
     config = ChannelConfig.get()
-    if scene.attempts >= settings.SCENE_MAX_ATTEMPTS:
+    if scene.attempts >= cfg.SCENE_MAX_ATTEMPTS:
         scene.status = Scene.Status.FAILED
         scene.save(update_fields=["status"])
         return fail(video, f"Scene {scene.index + 1} failed after {scene.attempts} attempts: {scene.error}")
@@ -242,9 +260,9 @@ def check_and_store_clip(scene, provider, status):
     if not check.ok:
         return scene_attempt_failed(scene, provider.name, "validation: " + "; ".join(check.problems))
 
-    last_chance = scene.attempts >= settings.SCENE_MAX_ATTEMPTS
+    last_chance = scene.attempts >= cfg.SCENE_MAX_ATTEMPTS
     try:
-        if not settings.FRAME_QA_ENABLED:
+        if not cfg.FRAME_QA_ENABLED:
             raise _SkipQA("frame QA turned off")
         budget.check(video, settings.COST_CLAUDE_PER_CALL)
         qa = llm.judge_frames([media.contact_sheet(path)], scene.visual_prompt, config, video=video)
@@ -433,7 +451,7 @@ def publish_video(self, video_id):
         return
     set_status(video, S.PUBLISHING)
     try:
-        if not video.instagram_container_id and not settings.INSTAGRAM_DRY_RUN:
+        if not video.instagram_container_id and not cfg.INSTAGRAM_DRY_RUN:
             video.instagram_container_id = instagram.create_container(video.final_url, video.full_caption())
             video.save(update_fields=["instagram_container_id"])
         result = instagram.post_reel(video.final_url, video.full_caption(), video.instagram_container_id)

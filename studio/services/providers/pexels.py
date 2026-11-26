@@ -4,6 +4,8 @@ import random
 import requests
 from django.conf import settings
 
+from studio.conf import cfg
+
 from .base import JobStatus, ProviderError, VideoProvider, check_response
 
 
@@ -12,7 +14,7 @@ class PexelsProvider(VideoProvider):
     durations = (5, 10, 15, 20)
 
     def is_configured(self):
-        return bool(settings.PEXELS_API_KEY)
+        return bool(cfg.PEXELS_API_KEY)
 
     def cost(self, seconds):
         return 0.0
@@ -20,7 +22,7 @@ class PexelsProvider(VideoProvider):
     def submit(self, prompt, seconds, query=""):
         params = {"query": query or prompt[:60], "orientation": "portrait", "per_page": 15, "size": "medium"}
         data = check_response(requests.get("https://api.pexels.com/videos/search", params=params,
-                                           headers={"Authorization": settings.PEXELS_API_KEY}, timeout=30), "pexels")
+                                           headers={"Authorization": cfg.PEXELS_API_KEY}, timeout=30), "pexels")
         candidates = []
         for video in data.get("videos", []):
             if video.get("duration", 0) < seconds:

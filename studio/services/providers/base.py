@@ -4,6 +4,8 @@ from pathlib import Path
 import requests
 from django.conf import settings
 
+from studio.conf import cfg
+
 
 class ProviderError(Exception):
     """Raised for failures where trying again (or another provider) may help."""
@@ -40,7 +42,7 @@ class VideoProvider:
         return min(longer) if longer else max(self.durations)
 
     def cost(self, seconds: float) -> float:
-        return settings.PROVIDER_COST_PER_SECOND.get(self.name, 0.0) * self.pick_duration(seconds)
+        return cfg.PROVIDER_COST_PER_SECOND.get(self.name, 0.0) * self.pick_duration(seconds)
 
     def download(self, status: JobStatus, dest: Path) -> Path:
         dest.parent.mkdir(parents=True, exist_ok=True)

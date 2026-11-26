@@ -1,3 +1,4 @@
+import datetime
 from datetime import timedelta
 from decimal import Decimal
 
@@ -31,6 +32,15 @@ class ChannelConfig(models.Model):
         help_text="Comma-separated video providers in fallback order. Options: veo, kling, runway, luma, pexels.",
     )
     elevenlabs_voice_id = models.CharField(max_length=80, default="21m00Tcm4TlvDq8EAFHz")
+    voice_speed = models.FloatField(default=1.0, help_text="0.7 (slow) to 1.2 (fast).")
+    voice_stability = models.FloatField(default=0.45, help_text="0-1. Lower is more expressive, higher more even.")
+    voice_similarity = models.FloatField(default=0.8, help_text="0-1. How closely to match the original voice.")
+    voice_style = models.FloatField(default=0.3, help_text="0-1. Style exaggeration. Keep low for clarity.")
+    voice_speaker_boost = models.BooleanField(default=True)
+    schedule_days = models.CharField(
+        max_length=20, default="0,2,4", help_text="Weekdays to make a video, 0=Monday ... 6=Sunday, comma-separated.")
+    schedule_time = models.TimeField(default=datetime.time(9, 0), help_text="Local time to start making the video.")
+    last_scheduled_on = models.DateField(null=True, blank=True)
     music_volume = models.FloatField(default=0.12)
     caption_footer = models.TextField(blank=True, default="", help_text="Appended to every Instagram caption.")
     base_hashtags = models.CharField(max_length=300, blank=True, default="")
@@ -54,6 +64,10 @@ class ChannelConfig(models.Model):
     def get(cls):
         obj, _ = cls.objects.get_or_create(pk=1)
         return obj
+
+    @property
+    def schedule_weekdays(self):
+        return sorted({int(d) for d in self.schedule_days.split(",") if d.strip().isdigit() and int(d) < 7})
 
     @property
     def providers(self):
@@ -222,3 +236,15 @@ class TelegramState(models.Model):
     chat_id = models.CharField(max_length=50, unique=True)
     awaiting_note_for = models.ForeignKey(Video, null=True, blank=True, on_delete=models.SET_NULL)
     prompt_message_id = models.BigIntegerField(null=True, blank=True)
+
+
+class AppSetting(models.Model):
+    """A value saved on the Settings page. Secrets are encrypted (see studio/conf.py)."""
+
+    key = models.CharField(max_length=80, unique=True)
+    value = models.TextField()
+    encrypted = models.BooleanField(default=False)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return self.key

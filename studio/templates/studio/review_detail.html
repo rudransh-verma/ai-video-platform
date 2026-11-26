@@ -42,7 +42,7 @@
 
     {% if can_resume %}
     <form class="card" method="post" action="{% url 'review-action' video.pk %}">{% csrf_token %}
-      <p class="muted">This video stopped. If you raised the budget cap in Settings, resume it here.</p>
+      <p class="muted">This video stopped. If you raised the budget cap on the Settings page, resume it here.</p>
       <button name="action" value="resume">Resume</button>
     </form>
     {% endif %}

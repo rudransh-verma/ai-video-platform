@@ -5,13 +5,15 @@ from pathlib import Path
 import requests
 from django.conf import settings
 
+from studio.conf import cfg
+
 log = logging.getLogger(__name__)
 
 
 def _api(method: str, **kwargs):
-    if not settings.TELEGRAM_BOT_TOKEN:
+    if not cfg.TELEGRAM_BOT_TOKEN:
         raise RuntimeError("TELEGRAM_BOT_TOKEN is not set")
-    resp = requests.post(f"https://api.telegram.org/bot{settings.TELEGRAM_BOT_TOKEN}/{method}", timeout=120, **kwargs)
+    resp = requests.post(f"https://api.telegram.org/bot{cfg.TELEGRAM_BOT_TOKEN}/{method}", timeout=120, **kwargs)
     data = resp.json() if resp.headers.get("content-type", "").startswith("application/json") else {}
     if not data.get("ok"):
         raise RuntimeError(f"Telegram {method} failed: {resp.status_code} {resp.text[:300]}")
@@ -19,7 +21,7 @@ def _api(method: str, **kwargs):
 
 
 def enabled() -> bool:
-    return bool(settings.TELEGRAM_BOT_TOKEN and settings.TELEGRAM_CHAT_ID)
+    return bool(cfg.TELEGRAM_BOT_TOKEN and cfg.TELEGRAM_CHAT_ID)
 
 
 def call(method: str, payload: dict):
@@ -30,7 +32,7 @@ def notify(text: str):
     """Best-effort message to the owner. Never raises."""
     try:
         if enabled():
-            call("sendMessage", {"chat_id": settings.TELEGRAM_CHAT_ID, "text": text[:4000],
+            call("sendMessage", {"chat_id": cfg.TELEGRAM_CHAT_ID, "text": text[:4000],
                                  "disable_web_page_preview": True})
     except Exception:  # noqa: BLE001
         log.exception("Telegram notify failed")
@@ -58,7 +60,7 @@ def preview_caption(video) -> str:
 
 
 def send_preview(video, local_path: Path | None = None) -> int:
-    payload = {"chat_id": settings.TELEGRAM_CHAT_ID, "caption": preview_caption(video),
+    payload = {"chat_id": cfg.TELEGRAM_CHAT_ID, "caption": preview_caption(video),
                "reply_markup": approval_keyboard(video.pk), "supports_streaming": True}
     import json
 
@@ -73,7 +75,7 @@ def send_preview(video, local_path: Path | None = None) -> int:
 
 def clear_buttons(message_id: int, note: str = ""):
     try:
-        call("editMessageReplyMarkup", {"chat_id": settings.TELEGRAM_CHAT_ID, "message_id": message_id,
+        call("editMessageReplyMarkup", {"chat_id": cfg.TELEGRAM_CHAT_ID, "message_id": message_id,
                                         "reply_markup": {"inline_keyboard": []}})
     except Exception:  # noqa: BLE001
         log.info("Could not clear buttons on %s", message_id)
@@ -90,7 +92,7 @@ def answer_callback(callback_id: str, text: str = ""):
 
 def ask_for_note(video) -> int:
     result = call("sendMessage", {
-        "chat_id": settings.TELEGRAM_CHAT_ID,
+        "chat_id": cfg.TELEGRAM_CHAT_ID,
         "text": f"What should change in #{video.pk} \"{video.title}\"? Reply to this message. Send /skip to redo without a note.",
         "reply_markup": {"force_reply": True, "input_field_placeholder": "e.g. hook is weak, use darker visuals"},
     })
@@ -98,7 +100,7 @@ def ask_for_note(video) -> int:
 
 
 def set_webhook(url: str):
-    return call("setWebhook", {"url": url, "secret_token": settings.TELEGRAM_WEBHOOK_SECRET,
+    return call("setWebhook", {"url": url, "secret_token": cfg.TELEGRAM_WEBHOOK_SECRET,
                                "allowed_updates": ["message", "callback_query"]})
 
 

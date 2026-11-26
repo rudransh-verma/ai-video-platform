@@ -5,6 +5,8 @@ import logging
 from functools import lru_cache
 
 from django.conf import settings
+
+from studio.conf import cfg
 from pydantic import BaseModel, Field
 
 from studio.services import budget
@@ -44,11 +46,15 @@ class FrameQA(BaseModel):
     improved_prompt: str = Field(description="A better prompt to regenerate this scene with, addressing the problems.")
 
 
-@lru_cache(maxsize=1)
 def client():
+    return _client(cfg.ANTHROPIC_API_KEY)
+
+
+@lru_cache(maxsize=2)
+def _client(api_key):
     import anthropic
 
-    return anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY, max_retries=4)
+    return anthropic.Anthropic(api_key=api_key, max_retries=4)
 
 
 def usage_cost(model: str, usage) -> float:
@@ -62,7 +68,7 @@ def usage_cost(model: str, usage) -> float:
 def _parse(schema, system: str, content, *, effort: str, video=None, model=None, max_tokens=8000):
     """One structured call. The system prompt is marked for caching so repeat calls with the same
     channel brief (rewrites, reviews of the same channel) read it at a tenth of the price."""
-    model = model or settings.CLAUDE_MODEL
+    model = model or cfg.CLAUDE_MODEL
     kwargs = dict(
         model=model,
         max_tokens=max_tokens,
@@ -101,7 +107,10 @@ def _channel_brief(config) -> str:
 WRITER_SYSTEM = (
     "You write short-form vertical videos (Instagram Reels) for a faceless explainer channel. "
     "Every Reel has a scroll-stopping hook in the first scene, one clear idea, concrete surprising details, "
-    "and a satisfying ending or loop. Facts must be true and not exaggerated. Narration must read aloud "
+    "and a satisfying ending or loop. Facts must be true and not exaggerated. Narration is read by a "
+    "text-to-speech voice and shown as captions, so write numbers the way they should be heard and read: "
+    "years before 1000 as 'the year 897' or '897 AD', BC dates with 'BC', big numbers in words where clearer "
+    "('two million'), and no symbols or abbreviations a voice would stumble on. Narration must read aloud "
     "naturally at about 2.5 words per second, and each scene's narration must fit its seconds. "
     "Visual prompts must be self-contained (each clip is generated separately), must keep a consistent look "
     "across scenes, and must avoid on-image text, brand logos, and real identifiable people."
@@ -132,8 +141,8 @@ def write_script(config, theme, recent_topics, video=None, feedback: str = "") -
 
     prompt = base + "\n\nWrite the Reel."
     best = None
-    for attempt in range(1 + max(0, settings.CLAUDE_MAX_REWRITES)):
-        plan = _parse(ScriptPlan, _writer_system(config), prompt, effort=settings.CLAUDE_WRITER_EFFORT,
+    for attempt in range(1 + max(0, cfg.CLAUDE_MAX_REWRITES)):
+        plan = _parse(ScriptPlan, _writer_system(config), prompt, effort=cfg.CLAUDE_WRITER_EFFORT,
                       video=video, max_tokens=12000)
         review = review_script(config, plan, video=video)
         log.info("Script attempt %s scored %s", attempt + 1, review.score)
@@ -153,7 +162,7 @@ def write_script(config, theme, recent_topics, video=None, feedback: str = "") -
 def review_script(config, plan: ScriptPlan, video=None) -> ScriptReview:
     system = f"{REVIEWER_SYSTEM}\n\n{_channel_brief(config)}"
     return _parse(ScriptReview, system, f"Draft Reel:\n{plan.model_dump_json()}",
-                  effort=settings.CLAUDE_REVIEW_EFFORT, video=video, max_tokens=4000)
+                  effort=cfg.CLAUDE_REVIEW_EFFORT, video=video, max_tokens=4000)
 
 
 def revise_script(config, current: dict, note: str, video=None) -> ScriptPlan:
@@ -164,7 +173,7 @@ def revise_script(config, current: dict, note: str, video=None) -> ScriptPlan:
         "Return the full revised Reel. Keep any scene that does not need to change exactly as it is "
         "(same visual_prompt text) so its clip can be reused; change only what the note calls for."
     )
-    return _parse(ScriptPlan, _writer_system(config), content, effort=settings.CLAUDE_WRITER_EFFORT,
+    return _parse(ScriptPlan, _writer_system(config), content, effort=cfg.CLAUDE_WRITER_EFFORT,
                   video=video, max_tokens=12000)
 
 
@@ -183,5 +192,5 @@ def judge_frames(frames: list[bytes], prompt: str, config, video=None) -> FrameQ
     ]
     content.append({"type": "text", "text": f"Prompt used: {prompt}\nIntended look: {config.visual_style}\n"
                                             "Is this clip usable?"})
-    return _parse(FrameQA, QA_SYSTEM, content, effort=settings.CLAUDE_QA_EFFORT, video=video,
-                  model=settings.CLAUDE_QA_MODEL, max_tokens=2000)
+    return _parse(FrameQA, QA_SYSTEM, content, effort=cfg.CLAUDE_QA_EFFORT, video=video,
+                  model=cfg.CLAUDE_QA_MODEL, max_tokens=2000)

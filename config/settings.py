@@ -110,14 +110,9 @@ CELERY_TASK_ACKS_LATE = True
 CELERY_WORKER_PREFETCH_MULTIPLIER = 1
 CELERY_TIMEZONE = TIME_ZONE
 
-# When new videos get made. Default: 09:00 Mon, Wed, Fri (in TIME_ZONE).
-_cron = env("VIDEO_SCHEDULE_CRON", "0 9 * * 1,3,5").split()
+# When videos get made is set on the Settings page (days + time); this tick checks it.
 CELERY_BEAT_SCHEDULE = {
-    "create-scheduled-video": {
-        "task": "studio.tasks.scheduled_create_video",
-        "schedule": crontab(minute=_cron[0], hour=_cron[1], day_of_month=_cron[2],
-                            month_of_year=_cron[3], day_of_week=_cron[4]),
-    },
+    "schedule-tick": {"task": "studio.tasks.schedule_tick", "schedule": crontab(minute="*/5")},
     "auto-approve-stale": {"task": "studio.tasks.auto_approve_stale", "schedule": crontab(minute="*/15")},
     "resume-stuck-work": {"task": "studio.tasks.watchdog", "schedule": crontab(minute="*/10")},
 }

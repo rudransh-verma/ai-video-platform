@@ -2,6 +2,8 @@
 import requests
 from django.conf import settings
 
+from studio.conf import cfg
+
 from .base import JobStatus, ProviderError, VideoProvider, check_response
 
 BASE = "https://api.lumalabs.ai/dream-machine/v1"
@@ -12,13 +14,13 @@ class LumaProvider(VideoProvider):
     durations = (5, 9)
 
     def is_configured(self):
-        return bool(settings.LUMA_API_KEY)
+        return bool(cfg.LUMA_API_KEY)
 
     def _headers(self):
-        return {"Authorization": f"Bearer {settings.LUMA_API_KEY}", "Content-Type": "application/json"}
+        return {"Authorization": f"Bearer {cfg.LUMA_API_KEY}", "Content-Type": "application/json"}
 
     def submit(self, prompt, seconds, query=""):
-        body = {"prompt": prompt, "model": settings.LUMA_MODEL, "aspect_ratio": "9:16",
+        body = {"prompt": prompt, "model": cfg.LUMA_MODEL, "aspect_ratio": "9:16",
                 "duration": f"{self.pick_duration(seconds)}s", "resolution": "720p"}
         data = check_response(requests.post(f"{BASE}/generations", json=body, headers=self._headers(),
                                             timeout=60), "luma")

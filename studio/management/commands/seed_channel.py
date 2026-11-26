@@ -17,4 +17,4 @@ class Command(BaseCommand):
         ChannelConfig.get()
         for title, desc in THEMES:
             ContentTheme.objects.get_or_create(title=title, defaults={"description": desc})
-        self.stdout.write(self.style.SUCCESS("Channel settings and starter themes ready. Edit them in /admin."))
+        self.stdout.write(self.style.SUCCESS("Channel settings and starter themes ready. Edit them on the Settings page (/settings/)."))

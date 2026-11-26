@@ -3,6 +3,8 @@ import logging
 
 from django.conf import settings
 
+from studio.conf import cfg
+
 from studio import tasks
 from studio.models import TelegramState, Video
 from studio.services import telegram
@@ -17,7 +19,7 @@ HELP = (
 
 
 def _authorized(chat_id) -> bool:
-    return str(chat_id) == str(settings.TELEGRAM_CHAT_ID)
+    return str(chat_id) == str(cfg.TELEGRAM_CHAT_ID)
 
 
 def handle_update(update: dict):

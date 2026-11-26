@@ -11,6 +11,7 @@
   body { margin:0; font:16px/1.5 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background:var(--bg); color:var(--ink); }
   header { display:flex; justify-content:space-between; align-items:center; padding:12px 16px; border-bottom:1px solid var(--line); background:var(--card); }
   header a { color:var(--ink); text-decoration:none; font-weight:600; }
+  header .row { gap:16px; }
   main { max-width:980px; margin:0 auto; padding:16px; }
   .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:16px; }
   .muted { color:var(--muted); font-size:14px; }
@@ -34,7 +35,7 @@
 </style>
 </head>
 <body>
-<header><a href="{% url 'review-list' %}">ReelForge</a><span class="row"><a class="muted" href="/admin/">Settings</a></span></header>
+<header><a href="{% url 'review-list' %}">ReelForge</a><span class="row"><a href="{% url 'review-list' %}">Videos</a><a href="{% url 'settings' %}">Settings</a></span></header>
 <main>
   {% for m in messages %}<div class="msg">{{ m }}</div>{% endfor %}
   {% block content %}{% endblock %}

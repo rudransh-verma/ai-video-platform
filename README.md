@@ -5,7 +5,7 @@ Telegram, and posts it to Instagram when you tap **Approve**. Your only job is t
 `https://<your-app>/review/` (works on your phone), or skip Telegram entirely.
 
 ```
-Celery Beat (Mon/Wed/Fri 09:00 IST)
+Celery Beat (days and time set on the Settings page)
   └─ Claude picks a topic from your themes, writes hook, scenes, voiceover, caption, hashtags
        └─ Claude reviews its own script (score + fact check), rewrites up to 2x if weak
             ├─ ElevenLabs voiceover (with word timings)
@@ -40,6 +40,23 @@ At 3 videos a week in AI-clip style expect roughly $50-130 a month. The caps in 
 settings (default $15 per video, $40 per 7 days) stop spending before it runs away. Tune the
 `COST_*_PER_SEC` values in your env to match your actual plans.
 
+## Settings page
+
+Almost everything is managed at `https://<your-app>/settings/` (log in with your admin user):
+- **Channel, voice & schedule**: niche, tone, style, length, provider order, ElevenLabs voice ID,
+  speed, stability, similarity, style and speaker boost, which days and what time videos are made,
+  caption footer and hashtags, quality thresholds, spending caps, auto-approve.
+- **Topics**: the themes Claude picks from, with weights.
+- **API keys & services**: every API key and model setting below. Keys are stored encrypted
+  (derived from `DJANGO_SECRET_KEY`, so keep that stable) and shown only as `••••1234`.
+  Anything you leave empty falls back to the `.env` / Railway variable of the same name.
+- **Check connections**: tests each key against its service.
+
+Only these must stay in `.env` / Railway variables because the app needs them to start:
+`DJANGO_SECRET_KEY`, `DATABASE_URL`, `REDIS_URL`, `DJANGO_ALLOWED_HOSTS`, `PUBLIC_BASE_URL`,
+`DJANGO_CSRF_TRUSTED_ORIGINS`, `TIME_ZONE`. The setup steps below name the env variables, but you
+can paste each key into the Settings page instead.
+
 ## Setup, step by step
 
 You need accounts for: Anthropic, at least one video source, ElevenLabs, Cloudflare (or AWS),
@@ -63,7 +80,7 @@ names as you go.
 - **Luma**: lumalabs.ai/dream-machine/api → key, add credits. Set `LUMA_API_KEY`.
 - **Pexels stock footage** (free, for the cheap style): pexels.com/api → `PEXELS_API_KEY`.
 
-The order providers are tried is set in admin → Channel settings → *Provider order*, e.g.
+The order providers are tried is set on Settings → Channel → *Provider order*, e.g.
 `veo,kling,runway,luma`. Providers without keys are skipped automatically.
 
 Provider APIs change often. If one starts failing, its error appears on the scene in admin, and
@@ -71,8 +88,8 @@ the next provider takes over. The adapters are small files in `studio/services/p
 
 ### 3. Voice (ElevenLabs)
 1. elevenlabs.io → Profile → API keys → create. Set `ELEVENLABS_API_KEY`.
-2. Pick a voice in the Voice Library, copy its Voice ID, and paste it into admin → Channel
-   settings → *ElevenLabs voice id*.
+2. Pick a voice in the Voice Library, copy its Voice ID, and paste it into Settings → Channel, voice & schedule →
+   *ElevenLabs voice ID*. Speed, stability, similarity and style are set there too.
 
 ### 4. Storage (Cloudflare R2)
 Instagram downloads the video from a public URL, so the finished files must be reachable.
@@ -136,8 +153,8 @@ Tip: set `INSTAGRAM_DRY_RUN=true` for the first test run. Everything happens exc
    python manage.py set_telegram_webhook
    python manage.py check_setup
    ```
-7. Open `https://<your-domain>/admin` → **Channel settings**: set niche, audience, tone, style,
-   voice, caps. → **Content themes**: add the topics you want (4 starters are pre-filled).
+7. Open `https://<your-domain>/settings/`: paste your API keys, set niche, tone, style, voice,
+   schedule and caps, and add the topics you want (4 starters are pre-filled).
 8. Open `https://<your-domain>/review/` and press *Make a video now* (or send `/new` to your bot). A few minutes later the first video arrives for approval.
 
 ### Local run
@@ -151,7 +168,7 @@ With `STORAGE_BACKEND=local` Instagram can't fetch the file, so use `INSTAGRAM_D
 
 ## Choosing the look
 
-Admin → Channel settings → *Style*:
+Settings → Channel, voice & schedule → *Style*:
 - **Generative**: every scene is an AI clip. Best looking, costs the most.
 - **Stock**: Pexels footage picked by Claude's search queries. Nearly free.
 - **Hybrid**: stock first, AI clips only where stock fails.
@@ -160,16 +177,16 @@ Admin → Channel settings → *Style*:
 orange, 35mm film grain"). Put royalty-free tracks in `assets/music/` for background music.
 
 ## Day to day
-- **Schedule**: `VIDEO_SCHEDULE_CRON` (default `0 9 * * 1,3,5`, i.e. 9 AM IST Mon/Wed/Fri).
-  Turn the channel off with *Enabled* in Channel settings.
+- **Schedule**: Settings → Channel, voice & schedule (default Mon/Wed/Fri at 9 AM IST). Untick
+  *Make videos on schedule* to pause.
 - **Approve**: open `/review/` (log in with your admin user), watch the video, edit the caption
   if you like, and press *Approve and post*. Or tap ✅ in Telegram. Either posts immediately.
   The review page also has *Reject with note*, *Redo*, *Resume*, and *Make a video now*.
 - **Reject with note**: tap ✏️, reply with what to change ("hook is boring, use a question").
   Claude rewrites; unchanged scenes keep their clips, so redos are cheap. Your notes are kept
   and shown to Claude for that video's later versions.
-- **Paused for budget**: you get a Telegram message. Raise the cap in Channel settings, then
-  admin → Videos → select → *Resume paused or failed video*.
+- **Paused for budget**: you get a Telegram message (if set up) and the video shows as paused on
+  the review page. Raise the cap on the Settings page, then press *Resume* on that video.
 - **Auto-approve**: set *Auto approve hours* (e.g. 24) if you want posting even when you miss
   a message. 0 keeps it off.
 

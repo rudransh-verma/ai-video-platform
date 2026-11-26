@@ -5,6 +5,8 @@ from pathlib import Path
 import requests
 from django.conf import settings
 
+from studio.conf import cfg
+
 from studio.services import budget
 
 
@@ -12,18 +14,20 @@ class VoiceError(Exception):
     pass
 
 
-def synthesize(text: str, voice_id: str, dest: Path, video=None) -> dict:
+def synthesize(text: str, config, dest: Path, video=None) -> dict:
     """Write an mp3 to dest, return the alignment dict {characters, character_start_times_seconds, ...}."""
-    if not settings.ELEVENLABS_API_KEY:
+    if not cfg.ELEVENLABS_API_KEY:
         raise VoiceError("ELEVENLABS_API_KEY is not set")
-    cost = len(text) / 1000 * settings.COST_ELEVENLABS_PER_1K_CHARS
+    cost = len(text) / 1000 * cfg.COST_ELEVENLABS_PER_1K_CHARS
     budget.check(video, cost)
     resp = requests.post(
-        f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}/with-timestamps",
+        f"https://api.elevenlabs.io/v1/text-to-speech/{config.elevenlabs_voice_id}/with-timestamps",
         params={"output_format": "mp3_44100_128"},
-        headers={"xi-api-key": settings.ELEVENLABS_API_KEY, "Content-Type": "application/json"},
-        json={"text": text, "model_id": settings.ELEVENLABS_MODEL,
-              "voice_settings": {"stability": 0.45, "similarity_boost": 0.8, "style": 0.3}},
+        headers={"xi-api-key": cfg.ELEVENLABS_API_KEY, "Content-Type": "application/json"},
+        json={"text": text, "model_id": cfg.ELEVENLABS_MODEL,
+              "voice_settings": {"stability": config.voice_stability, "similarity_boost": config.voice_similarity,
+                                 "style": config.voice_style, "use_speaker_boost": config.voice_speaker_boost,
+                                 "speed": max(0.7, min(1.2, config.voice_speed))}},
         timeout=180,
     )
     if resp.status_code >= 400:

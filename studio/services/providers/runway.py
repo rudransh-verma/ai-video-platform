@@ -2,6 +2,8 @@
 import requests
 from django.conf import settings
 
+from studio.conf import cfg
+
 from .base import JobStatus, ProviderError, VideoProvider, check_response
 
 BASE = "https://api.dev.runwayml.com/v1"
@@ -12,13 +14,13 @@ class RunwayProvider(VideoProvider):
     durations = (5, 10)
 
     def is_configured(self):
-        return bool(settings.RUNWAY_API_KEY)
+        return bool(cfg.RUNWAY_API_KEY)
 
     def _headers(self):
-        return {"Authorization": f"Bearer {settings.RUNWAY_API_KEY}", "X-Runway-Version": "2024-11-06"}
+        return {"Authorization": f"Bearer {cfg.RUNWAY_API_KEY}", "X-Runway-Version": "2024-11-06"}
 
     def submit(self, prompt, seconds, query=""):
-        body = {"model": settings.RUNWAY_MODEL, "promptText": prompt[:1000], "ratio": "720:1280",
+        body = {"model": cfg.RUNWAY_MODEL, "promptText": prompt[:1000], "ratio": "720:1280",
                 "duration": self.pick_duration(seconds)}
         data = check_response(requests.post(f"{BASE}/text_to_video", json=body, headers=self._headers(),
                                             timeout=60), "runway")

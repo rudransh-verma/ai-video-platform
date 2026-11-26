@@ -27,6 +27,7 @@ def review_detail(request, pk):
         "can_decide": video.status == Video.Status.AWAITING_APPROVAL,
         "can_redo": video.status in (Video.Status.AWAITING_APPROVAL, Video.Status.FAILED),
         "can_resume": video.status in (Video.Status.PAUSED_BUDGET, Video.Status.FAILED),
+        "can_rerender": bool(video.final_key) and video.status in (Video.Status.AWAITING_APPROVAL, Video.Status.FAILED),
     })
 
 
@@ -50,6 +51,12 @@ def review_action(request, pk):
             messages.success(request, f"Making a new version of #{video.pk}. It will show up here when it's ready.")
         else:
             messages.warning(request, f"#{video.pk} is {video.get_status_display()}, so it can't be redone.")
+    elif action == "rerender":
+        if tasks.rerender_captions(video):
+            messages.success(request, f"Re-rendering #{video.pk} with the current subtitle style. "
+                                      "Refresh in a minute or two.")
+        else:
+            messages.warning(request, f"#{video.pk} can't be re-rendered right now ({video.get_status_display()}).")
     elif action == "resume":
         tasks.resume(video)
         messages.success(request, f"Resumed #{video.pk}.")

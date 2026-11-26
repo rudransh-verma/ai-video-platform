@@ -32,6 +32,7 @@
 
 <div class="tabs">
   <a href="?tab=channel" class="{% if tab == 'channel' %}on{% endif %}">Channel, voice &amp; schedule</a>
+  <a href="?tab=subtitles" class="{% if tab == 'subtitles' %}on{% endif %}">Subtitles</a>
   <a href="?tab=characters" class="{% if tab == 'characters' %}on{% endif %}">Characters</a>
   <a href="?tab=themes" class="{% if tab == 'themes' %}on{% endif %}">Topics</a>
   <a href="?tab=keys" class="{% if tab == 'keys' %}on{% endif %}">API keys &amp; services</a>
@@ -58,6 +59,204 @@
   {% endfor %}
   <div class="sticky"><button class="approve">Save channel settings</button></div>
 </form>
+{% endif %}
+
+{% if tab == "subtitles" %}
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;700&family=Noto+Serif:wght@400;700&family=Noto+Sans+Devanagari:wght@400;700&display=swap">
+<style>
+  @font-face { font-family:"DejaVu Sans"; font-weight:400; src:url("{% url 'subtitle-font' 'DejaVuSans.ttf' %}"); }
+  @font-face { font-family:"DejaVu Sans"; font-weight:700; src:url("{% url 'subtitle-font' 'DejaVuSans-Bold.ttf' %}"); }
+  @font-face { font-family:"DejaVu Serif"; font-weight:400; src:url("{% url 'subtitle-font' 'DejaVuSerif.ttf' %}"); }
+  @font-face { font-family:"DejaVu Serif"; font-weight:700; src:url("{% url 'subtitle-font' 'DejaVuSerif-Bold.ttf' %}"); }
+  .sub-grid { display:grid; grid-template-columns: minmax(0,1fr) minmax(0,340px); gap:16px; align-items:start; }
+  @media (max-width: 760px) { .sub-grid { grid-template-columns: minmax(0,1fr); } .stage-wrap { order:-1; } }
+  .stage-wrap { position:sticky; top:12px; }
+  .stage { position:relative; width:100%; max-width:340px; aspect-ratio:9/16; border-radius:12px; overflow:hidden;
+           background:linear-gradient(160deg,#2b3a55,#7a4b6e); margin:0 auto; container-type:inline-size; }
+  .stage video, .stage img.exact { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+  .stage img.exact { display:none; z-index:3; }
+  .stage.show-exact img.exact { display:block; }
+  .cap { position:absolute; left:0; right:0; text-align:center; z-index:2; line-height:1.16; text-wrap:balance; }
+  .cap span.line { display:inline; -webkit-box-decoration-break:clone; box-decoration-break:clone; }
+  .ctl { display:grid; grid-template-columns: repeat(auto-fit, minmax(150px,1fr)); gap:4px 14px; }
+  .ctl .field { margin:8px 0; }
+  .ctl input[type=range] { width:100%; }
+  .ctl input[type=color] { width:100%; height:36px; padding:2px; border-radius:8px; border:1px solid var(--line); background:var(--bg); }
+  .ctl .val { font-weight:400; color:var(--muted); font-size:13px; margin-left:4px; }
+  .ctl .check label { display:inline; font-weight:600; }
+  .ctl h4 { grid-column:1/-1; margin:12px 0 0; font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
+</style>
+<form method="post" id="subform">{% csrf_token %}<input type="hidden" name="tab" value="subtitles">
+<div class="sub-grid">
+  <div class="card">
+    <strong>Subtitle style</strong>
+    <div class="muted">Changes show in the preview right away. Press <em>Exact preview</em> to see a frame drawn by the
+      same engine that burns captions into your videos, then save.</div>
+    <div class="ctl">
+      <h4>Text</h4>
+      <div class="field"><label for="s-font">Font</label>
+        <select id="s-font" name="font">{% for f in fonts %}<option value="{{ f }}" {% if f == style.font %}selected{% endif %}>{{ f }}</option>{% endfor %}</select></div>
+      <div class="field"><label for="s-size">Size <span class="val" data-for="size"></span></label>
+        <input type="range" id="s-size" name="size" min="30" max="180" value="{{ style.size }}"></div>
+      <div class="field"><label for="s-words">Words at a time <span class="val" data-for="words_per_line"></span></label>
+        <input type="range" id="s-words" name="words_per_line" min="1" max="8" value="{{ style.words_per_line }}"></div>
+      <div class="field"><label for="s-color">Text colour</label>
+        <input type="color" id="s-color" name="text_color" value="{{ style.text_color }}"></div>
+      <div class="field check"><input type="checkbox" id="s-bold" name="bold" {% if style.bold %}checked{% endif %}> <label for="s-bold">Bold</label></div>
+      <div class="field check"><input type="checkbox" id="s-upper" name="uppercase" {% if style.uppercase %}checked{% endif %}> <label for="s-upper">CAPITALS</label></div>
+
+      <h4>Spoken word highlight</h4>
+      <div class="field check"><input type="checkbox" id="s-hl" name="highlight" {% if style.highlight %}checked{% endif %}> <label for="s-hl">Colour the word being said</label></div>
+      <div class="field"><label for="s-hlc">Highlight colour</label>
+        <input type="color" id="s-hlc" name="highlight_color" value="{{ style.highlight_color }}"></div>
+
+      <h4>Outline and shadow</h4>
+      <div class="field"><label for="s-oc">Outline colour</label>
+        <input type="color" id="s-oc" name="outline_color" value="{{ style.outline_color }}"></div>
+      <div class="field"><label for="s-ow">Outline width <span class="val" data-for="outline"></span></label>
+        <input type="range" id="s-ow" name="outline" min="0" max="20" value="{{ style.outline }}"></div>
+      <div class="field"><label for="s-sc">Shadow colour</label>
+        <input type="color" id="s-sc" name="shadow_color" value="{{ style.shadow_color }}"></div>
+      <div class="field"><label for="s-sd">Shadow distance <span class="val" data-for="shadow"></span></label>
+        <input type="range" id="s-sd" name="shadow" min="0" max="20" value="{{ style.shadow }}"></div>
+      <div class="field"><label for="s-so">Shadow strength <span class="val" data-for="shadow_opacity"></span></label>
+        <input type="range" id="s-so" name="shadow_opacity" min="0" max="1" step="0.05" value="{{ style.shadow_opacity }}"></div>
+
+      <h4>Background box</h4>
+      <div class="field check"><input type="checkbox" id="s-box" name="box" {% if style.box %}checked{% endif %}> <label for="s-box">Box behind the text (replaces the outline)</label></div>
+      <div class="field"><label for="s-bc">Box colour</label>
+        <input type="color" id="s-bc" name="box_color" value="{{ style.box_color }}"></div>
+      <div class="field"><label for="s-bo">Box opacity <span class="val" data-for="box_opacity"></span></label>
+        <input type="range" id="s-bo" name="box_opacity" min="0" max="1" step="0.05" value="{{ style.box_opacity }}"></div>
+      <div class="field"><label for="s-bp">Box padding <span class="val" data-for="box_padding"></span></label>
+        <input type="range" id="s-bp" name="box_padding" min="0" max="60" value="{{ style.box_padding }}"></div>
+
+      <h4>Position</h4>
+      <div class="field"><label for="s-pos">Height from bottom <span class="val" data-for="position"></span></label>
+        <input type="range" id="s-pos" name="position" min="3" max="92" value="{{ style.position }}"></div>
+      <div class="field"><label for="s-side">Side margins <span class="val" data-for="side_margin"></span></label>
+        <input type="range" id="s-side" name="side_margin" min="0" max="300" value="{{ style.side_margin }}"></div>
+    </div>
+    <div class="sticky row">
+      <button class="approve">Save subtitle style</button>
+      <button type="button" id="reset">Reset to default</button>
+    </div>
+  </div>
+
+  <div class="stage-wrap">
+    <div class="stage" id="stage">
+      {% if clip_url %}<video src="{{ clip_url }}" muted loop autoplay playsinline></video>{% endif %}
+      <img class="exact" id="exact" alt="Exact preview frame">
+      <div class="cap" id="cap"></div>
+    </div>
+    <p class="row" style="justify-content:center; margin-top:10px">
+      <select id="sample" aria-label="Sample text" style="font:inherit; padding:8px; border-radius:8px; border:1px solid var(--line); background:var(--bg); color:var(--ink)">
+        <option value="english">English sample</option><option value="hinglish">Hinglish sample</option><option value="devanagari">हिंदी sample</option>
+      </select>
+      <button type="button" id="exact-btn">Exact preview</button>
+    </p>
+    <p class="muted" id="exact-note" style="text-align:center">{% if clip_url %}Shown over a clip from your latest video.{% else %}Make a video to preview over real footage.{% endif %}</p>
+  </div>
+</div>
+</form>
+<script>
+(function () {
+  var form = document.getElementById('subform'), cap = document.getElementById('cap'), stage = document.getElementById('stage');
+  var samples = {{ samples_json|safe }}, defaults = {{ defaults_json|safe }};
+  var sampleSel = document.getElementById('sample'); sampleSel.value = '{{ sample }}';
+  // ASS font size is the font's full line height; CSS font-size is the em. Ratio per font family.
+  var EM = { 'DejaVu Sans': 0.859, 'DejaVu Serif': 0.859, 'Noto Sans': 0.734, 'Noto Serif': 0.734, 'Noto Sans Devanagari': 0.734 };
+  var CSSFONT = { 'DejaVu Sans': '"DejaVu Sans", Verdana, sans-serif', 'DejaVu Serif': '"DejaVu Serif", Georgia, serif',
+    'Noto Sans': '"Noto Sans", "Noto Sans Devanagari", sans-serif', 'Noto Serif': '"Noto Serif", "Noto Sans Devanagari", serif',
+    'Noto Sans Devanagari': '"Noto Sans Devanagari", "Noto Sans", sans-serif' };
+  var tick = 0, timer = null;
+
+  function v(name) {
+    var el = form.elements[name];
+    return el.type === 'checkbox' ? el.checked : el.value;
+  }
+  function rgba(hex, a) {
+    var n = parseInt(hex.slice(1), 16);
+    return 'rgba(' + (n >> 16 & 255) + ',' + (n >> 8 & 255) + ',' + (n & 255) + ',' + a + ')';
+  }
+  function words() { return samples[sampleSel.value].split(/\s+/); }
+
+  function render() {
+    var k = stage.clientWidth / 1080, all = words(), per = +v('words_per_line');
+    var group = Math.floor(tick / per) % Math.ceil(all.length / per), active = tick % per;
+    var shown = all.slice(group * per, group * per + per);
+    if (active >= shown.length) active = shown.length - 1;
+    var box = v('box'), ow = +v('outline') * k, sd = +v('shadow') * k;
+    cap.style.bottom = (+v('position')) + '%';
+    cap.style.padding = '0 ' + (+v('side_margin') * k) + 'px';
+    cap.style.fontFamily = CSSFONT[v('font')] || 'sans-serif';
+    cap.style.fontSize = (+v('size') * k * (EM[v('font')] || 0.8)) + 'px';
+    cap.style.fontWeight = v('bold') ? '700' : '400';
+    cap.style.textTransform = v('uppercase') ? 'uppercase' : 'none';
+    cap.style.color = v('text_color');
+    var line = document.createElement('span'); line.className = 'line';
+    shown.forEach(function (w, i) {
+      var s = document.createElement('span'); s.textContent = w;
+      if (v('highlight') && i === active) s.style.color = v('highlight_color');
+      line.appendChild(s);
+      if (i < shown.length - 1) line.appendChild(document.createTextNode(' '));
+    });
+    var shadow = sd > 0 ? sd + 'px ' + sd + 'px 0 ' + rgba(v('shadow_color'), v('shadow_opacity')) : 'none';
+    if (box) {
+      var pad = +v('box_padding') * k;
+      line.style.background = rgba(v('box_color'), v('box_opacity'));
+      line.style.padding = pad + 'px'; line.style.webkitTextStroke = '0';
+      line.style.boxShadow = sd > 0 ? sd + 'px ' + sd + 'px 0 ' + rgba(v('shadow_color'), v('shadow_opacity')) : 'none';
+      line.style.textShadow = 'none';
+    } else {
+      line.style.webkitTextStroke = ow > 0 ? (2 * ow) + 'px ' + v('outline_color') : '0';
+      line.style.paintOrder = 'stroke fill';
+      line.style.textShadow = shadow;
+    }
+    cap.replaceChildren(line);
+    document.querySelectorAll('.val').forEach(function (el) {
+      var name = el.dataset.for, val = v(name);
+      el.textContent = name === 'position' ? val + '%' : (name.indexOf('opacity') > -1 ? Math.round(val * 100) + '%' : val);
+    });
+  }
+  function restart() {
+    stage.classList.remove('show-exact');
+    render();
+  }
+  form.addEventListener('input', restart);
+  form.addEventListener('change', restart);
+  sampleSel.addEventListener('change', function () { tick = 0; restart(); });
+  window.addEventListener('resize', render);
+  timer = setInterval(function () { tick++; render(); }, 380);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(render);
+
+  document.getElementById('reset').addEventListener('click', function () {
+    Object.keys(defaults).forEach(function (name) {
+      var el = form.elements[name]; if (!el) return;
+      if (el.type === 'checkbox') el.checked = !!defaults[name]; else el.value = defaults[name];
+    });
+    restart();
+  });
+
+  document.getElementById('exact-btn').addEventListener('click', function () {
+    var btn = this, note = document.getElementById('exact-note'), data = new FormData(form);
+    data.set('text', samples[sampleSel.value]);
+    btn.disabled = true; btn.textContent = 'Rendering…';
+    fetch('{% url "subtitle-preview" %}', { method: 'POST', body: data, credentials: 'same-origin' })
+      .then(function (r) { if (!r.ok) return r.text().then(function (t) { throw new Error(t || r.status); }); return r.blob(); })
+      .then(function (blob) {
+        var img = document.getElementById('exact');
+        if (img.src) URL.revokeObjectURL(img.src);
+        img.src = URL.createObjectURL(blob); stage.classList.add('show-exact');
+        note.textContent = 'Exact frame from the video renderer. Change any setting to go back to the live preview.';
+      })
+      .catch(function (e) { note.textContent = 'Couldn\'t render the exact preview: ' + e.message; })
+      .finally(function () { btn.disabled = false; btn.textContent = 'Exact preview'; });
+  });
+  render();
+})();
+</script>
 {% endif %}
 
 {% if tab == "characters" %}

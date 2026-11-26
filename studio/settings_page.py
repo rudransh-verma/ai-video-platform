@@ -7,6 +7,7 @@ from django.forms import modelformset_factory
 from django.shortcuts import redirect, render
 
 from studio import conf
+from studio.services import captions
 from studio.conf import SECTIONS, SPECS, cfg
 from studio.models import Character, ChannelConfig, ContentTheme
 
@@ -31,7 +32,7 @@ class ChannelForm(forms.ModelForm):
 
     class Meta:
         model = ChannelConfig
-        exclude = ["last_scheduled_on"]
+        exclude = ["last_scheduled_on", "caption_style"]
         widgets = {
             "schedule_time": forms.TimeInput(attrs={"type": "time"}, format="%H:%M"),
             "niche": forms.Textarea(attrs={"rows": 2}), "audience": forms.Textarea(attrs={"rows": 2}),
@@ -248,6 +249,12 @@ def settings_view(request):
                 themes.save()
                 messages.success(request, "Topics saved.")
                 return redirect(f"{request.path}?tab=themes")
+        elif tab == "subtitles":
+            config.caption_style = captions.from_form(request.POST)
+            config.save(update_fields=["caption_style"])
+            messages.success(request, "Subtitle style saved. New videos use it; use Re-render captions on a "
+                                      "video's page to apply it to one that's already made.")
+            return redirect(f"{request.path}?tab=subtitles")
         elif tab == "characters":
             response, char_form = _characters_post(request)
             if response:
@@ -270,7 +277,62 @@ def settings_view(request):
         "tab": tab, "form": form, "groups": groups, "keys": keys, "themes": themes, "checks": checks,
         "time_zone": settings.TIME_ZONE, "characters": Character.objects.all(), "char_form": char_form,
         "editing": char_form.instance if char_form.instance.pk else None, "skit_on": config.content_format == "skit",
+        **(_subtitles_context(config) if tab == "subtitles" else {}),
     })
+
+
+def _sample_clip():
+    """A finished scene clip (no captions burned in) to preview subtitles on, newest first."""
+    from studio.models import Scene
+
+    return Scene.objects.filter(status=Scene.Status.READY).exclude(clip_key="").order_by("-updated_at").first()
+
+
+def _subtitles_context(config):
+    import json
+
+    from studio.services import storage
+
+    scene = _sample_clip()
+    try:
+        clip_url = storage.playback_url(scene.clip_key) if scene else ""
+    except Exception:  # noqa: BLE001
+        clip_url = ""
+    sample = "devanagari" if config.caption_script == "devanagari" else (
+        "hinglish" if config.content_format == "skit" else "english")
+    return {"style": captions.clean(config.caption_style), "fonts": captions.FONTS, "clip_url": clip_url,
+            "samples_json": json.dumps(captions.SAMPLES, ensure_ascii=False), "sample": sample,
+            "defaults_json": json.dumps(captions.DEFAULTS)}
+
+
+@staff_member_required
+def subtitle_preview(request):
+    """Render one frame with the submitted (unsaved) style through the real subtitle engine."""
+    import tempfile
+    from pathlib import Path
+
+    from django.http import HttpResponse, HttpResponseBadRequest
+
+    from studio.services import media, storage
+
+    if request.method != "POST":
+        return HttpResponseBadRequest("POST only")
+    style = captions.from_form(request.POST)
+    text = (request.POST.get("text") or captions.SAMPLES["english"])[:200]
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        background = None
+        scene = _sample_clip()
+        if scene:
+            try:
+                background = storage.download(scene.clip_key, tmp / "clip.mp4")
+            except Exception:  # noqa: BLE001
+                background = None
+        try:
+            out = media.preview_frame(style, text, tmp / "preview.jpg", background=background)
+        except media.MediaError as e:
+            return HttpResponse(str(e), status=500, content_type="text/plain")
+        return HttpResponse(out.read_bytes(), content_type="image/jpeg")
 
 
 def _connect_webhook(request, quiet=False):
@@ -287,3 +349,21 @@ def _connect_webhook(request, quiet=False):
         messages.success(request, "Telegram bot connected. Send /help to it to test.")
     except Exception as e:  # noqa: BLE001
         messages.error(request, f"Couldn't connect Telegram: {e}")
+
+
+PREVIEW_FONTS = {"DejaVuSans.ttf", "DejaVuSans-Bold.ttf", "DejaVuSerif.ttf", "DejaVuSerif-Bold.ttf"}
+
+
+@staff_member_required
+def subtitle_font(request, name):
+    """The server's DejaVu fonts, so the live preview uses the exact font the videos are rendered with."""
+    from pathlib import Path
+
+    from django.http import FileResponse, Http404
+
+    path = Path(settings.FONT_PATH).parent / name
+    if name not in PREVIEW_FONTS or not path.is_file():
+        raise Http404("font not found")
+    response = FileResponse(path.open("rb"), content_type="font/ttf")
+    response["Cache-Control"] = "private, max-age=86400"
+    return response

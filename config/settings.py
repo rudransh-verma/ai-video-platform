@@ -199,6 +199,4 @@ SCENE_MAX_ATTEMPTS = env_int("SCENE_MAX_ATTEMPTS", 4)
 SCENE_POLL_SECONDS = env_int("SCENE_POLL_SECONDS", 20)
 SCENE_POLL_TIMEOUT_SECONDS = env_int("SCENE_POLL_TIMEOUT_SECONDS", 1200)
 FONT_PATH = env("FONT_PATH", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf")
-# Font used for Devanagari captions (the Docker image installs Noto via fonts-noto-core).
-DEVANAGARI_FONT = env("DEVANAGARI_FONT", "Noto Sans Devanagari")
 MUSIC_DIR = Path(env("MUSIC_DIR", BASE_DIR / "assets" / "music"))

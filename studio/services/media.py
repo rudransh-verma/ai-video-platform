@@ -8,6 +8,8 @@ from pathlib import Path
 
 from django.conf import settings
 
+from studio.services import captions
+
 W, H, FPS = 1080, 1920, 30
 
 
@@ -147,7 +149,8 @@ def scene_timings(narrations: list[str], alignment: dict, audio_seconds: float, 
     return [max(0.8, bounds[i + 1] - bounds[i]) for i in range(len(narrations))]
 
 
-def caption_events(alignment: dict, words_per_line: int = 3) -> list[tuple[float, float, str]]:
+def alignment_words(alignment: dict) -> list[tuple[float, float, str]]:
+    """Spoken words with their times, from ElevenLabs' character alignment."""
     chars = alignment.get("characters") or []
     starts = alignment.get("character_start_times_seconds") or []
     ends = alignment.get("character_end_times_seconds") or []
@@ -164,38 +167,40 @@ def caption_events(alignment: dict, words_per_line: int = 3) -> list[tuple[float
         w_end = e
     if cur:
         words.append((w_start, w_end, cur))
-    events = []
-    for i in range(0, len(words), words_per_line):
-        group = words[i:i + words_per_line]
-        events.append((group[0][0], group[-1][1], " ".join(w[2] for w in group)))
-    return events
+    return words
 
 
-def line_caption_events(lines: list[dict], script: str = "hinglish", words_per_line: int = 3) -> list:
-    """Captions for skit dialogue. lines: [{start, end, roman, devanagari, words?}].
-    Devanagari uses the voice's word timings when there are any; Hinglish spreads the Roman text over the
+def line_words(lines: list[dict], script: str = "hinglish") -> list[tuple[float, float, str]]:
+    """Words of skit dialogue with times. lines: [{start, end, roman, devanagari, words?}].
+    Devanagari uses the voice's word timings when there are any; Hinglish spreads the Roman words over the
     time the line is spoken (the voice reads Devanagari, so its timings don't match Roman words)."""
-    events = []
+    out = []
     for line in lines:
         start, end = float(line["start"]), float(line["end"])
         if script == "devanagari" and line.get("words"):
-            words = line["words"]
-            for i in range(0, len(words), words_per_line):
-                group = words[i:i + words_per_line]
-                events.append((group[0][0], group[-1][1], " ".join(w[2] for w in group)))
+            out += [(float(w[0]), float(w[1]), w[2]) for w in line["words"]]
             continue
         text = line.get("devanagari" if script == "devanagari" else "roman") or line.get("roman") or ""
         words = text.split()
-        if not words:
-            continue
-        chunks = [" ".join(words[i:i + words_per_line]) for i in range(0, len(words), words_per_line)]
-        total = sum(len(c) for c in chunks) or 1
+        total = sum(len(w) + 1 for w in words) or 1
         t = start
-        for c in chunks:
-            d = (end - start) * len(c) / total
-            events.append((t, t + d, c))
+        for w in words:
+            d = (end - start) * (len(w) + 1) / total
+            out.append((t, t + d, w))
             t += d
-    return events
+    return out
+
+
+def _plain_groups(words, per_line):
+    return [(g[0][0], g[-1][1], " ".join(w[2] for w in g)) for g in captions.group_words(words, per_line)]
+
+
+def caption_events(alignment: dict, words_per_line: int = 3) -> list[tuple[float, float, str]]:
+    return _plain_groups(alignment_words(alignment), words_per_line)
+
+
+def line_caption_events(lines: list[dict], script: str = "hinglish", words_per_line: int = 3) -> list:
+    return _plain_groups(line_words(lines, script), words_per_line)
 
 
 def _ass_time(t: float) -> str:
@@ -209,18 +214,21 @@ def _ass_escape(text: str) -> str:
     return text.replace("\\", "").replace("{", "(").replace("}", ")").replace("\n", " ")
 
 
-def write_ass(path: Path, captions, overlays, font: str = "DejaVu Sans", upper: bool = True) -> Path:
-    """captions: [(start, end, text)] spoken words; overlays: [(start, end, text)] scene titles."""
+def write_ass(path: Path, words, overlays, style: dict | None = None) -> Path:
+    """words: [(start, end, word)] spoken words, grouped and styled by `style` (see captions.py);
+    overlays: [(start, end, text)] scene titles."""
+    style = captions.clean(style)
     header = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {W}
 PlayResY: {H}
 WrapStyle: 0
+ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Caption,{font},82,&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,6,2,2,80,80,520,1
-Style: Title,DejaVu Sans,64,&H0000E5FF,&H0000E5FF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,5,2,8,80,80,260,1
+{captions.ass_style_line(style, W, H)}
+Style: Title,{style["font"]},64,&H0000E5FF,&H0000E5FF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,5,2,8,80,80,260,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -229,10 +237,33 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     for s, e, text in overlays:
         if text:
             lines.append(f"Dialogue: 0,{_ass_time(s)},{_ass_time(e)},Title,,0,0,0,,{_ass_escape(text.upper())}\n")
-    for s, e, text in captions:
-        lines.append(f"Dialogue: 1,{_ass_time(s)},{_ass_time(e)},Caption,,0,0,0,,{_ass_escape(text.upper() if upper else text)}\n")
+    for s, e, name, text in captions.dialogue_events(list(words), style):
+        layer = 1 if name == "CaptionBox" else 2
+        lines.append(f"Dialogue: {layer},{_ass_time(s)},{_ass_time(e)},{name},,0,0,0,,{text}\n")
     path.write_text("".join(lines), encoding="utf-8")
     return path
+
+
+def preview_frame(style: dict, text: str, out: Path, background: Path | None = None, at_word: int = 1) -> Path:
+    """One 1080x1920 JPEG showing `text` captioned with `style`, rendered by the same subtitle engine as
+    the final video. background: a clip to take a frame from (else a plain gradient)."""
+    work = out.parent
+    words = captions.sample_words(text)
+    t = words[min(at_word, len(words) - 1)][0] + 0.05 if words else 0.1
+    ass = write_ass(work / f"{out.stem}.ass", words, [], style)
+    vf = f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1,setpts=PTS-STARTPTS"
+    if background:
+        src = ["-ss", "1", "-i", str(background)]
+    else:
+        src = ["-f", "lavfi", "-i", f"gradients=s={W}x{H}:c0=0x2b3a55:c1=0x7a4b6e:d=1:r=1"]
+    fontsdir = str(Path(settings.FONT_PATH).parent)
+    cmd = ["ffmpeg", "-y", "-loglevel", "error", *src, "-frames:v", "1",
+           "-vf", f"{vf},setpts=PTS+{t:.2f}/TB,subtitles={ass.name}:fontsdir={fontsdir}",
+           "-q:v", "3", out.name]
+    proc = subprocess.run(cmd, capture_output=True, text=True, cwd=work)
+    if proc.returncode != 0 or not out.exists():
+        raise MediaError(f"preview failed: {proc.stderr[-800:]}")
+    return out
 
 
 # ---------------------------------------------------------------- assembly

@@ -74,7 +74,7 @@ def test_reject_with_note_reuses_unchanged_scenes(config, claude, http):
     clips = {s.index: s.clip_key for s in video.scenes.all()}
     assert clips[0] == old_clips[0] and clips[2] == old_clips[2]  # reused
     assert clips[1] != old_clips[1]  # regenerated
-    assert video.final_key.endswith("-r2.mp4")
+    assert "-r2-" in video.final_key
 
 
 def test_bad_frames_trigger_regeneration_with_better_prompt(config, claude, http):

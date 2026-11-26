@@ -3,6 +3,7 @@ pick up where it left off (the watchdog task re-kicks anything stuck)."""
 import logging
 import random
 import shutil
+import time
 from datetime import timedelta
 from pathlib import Path
 
@@ -453,7 +454,8 @@ def assemble_video(self, video_id):
         for s, d in zip(scenes, durations):
             overlays.append((t, t + d, s.on_screen_text))
             t += d
-        ass = media.write_ass(work / "captions.ass", media.caption_events(video.voiceover_alignment), overlays)
+        ass = media.write_ass(work / "captions.ass", media.alignment_words(video.voiceover_alignment), overlays,
+                              style=config.caption_style)
         _finish_assembly(video, config, clips, durations, voice_path, ass, work)
 
     guarded(self, video, step, max_retries=2)
@@ -474,10 +476,8 @@ def _skit_timeline(video, config, scenes, clips, work):
                 lines.append({**l, "start": t + 0.3 + i * step, "end": t + 0.3 + (i + 1) * step})
             t += d
     script = config.caption_script
-    captions = [] if script == "none" else media.line_caption_events(lines, script)
-    devanagari = script == "devanagari"
-    ass = media.write_ass(work / "captions.ass", captions, [],
-                          font=settings.DEVANAGARI_FONT if devanagari else "DejaVu Sans", upper=not devanagari)
+    words = [] if script == "none" else media.line_words(lines, script)
+    ass = media.write_ass(work / "captions.ass", words, [], style=config.caption_style)
     return durations, voice_path, ass
 
 
@@ -487,7 +487,8 @@ def _finish_assembly(video, config, clips, durations, voice_path, ass, work):
     check = media.validate_final(out, sum(durations))
     if not check.ok:
         raise media.MediaError("final video failed checks: " + "; ".join(check.problems))
-    key = storage.upload(out, f"final/{video.pk}-r{video.revision}.mp4", "video/mp4")
+    # A fresh name each render, so browsers don't show an old copy after captions are re-rendered.
+    key = storage.upload(out, f"final/{video.pk}-r{video.revision}-{int(time.time())}.mp4", "video/mp4")
     video.final_key, video.final_url = key, storage.public_url(key)
     video.duration_seconds = media.probe(out)["duration"]
     video.status = S.AWAITING_APPROVAL
@@ -608,6 +609,20 @@ def _redo_skit(video, config, note):
     video.voiceover_ready = video.voiceover_ready and new_lines == old_lines
     video.save(update_fields=["voiceover_ready", "revision"])
     dispatch_generation(video)
+
+
+def rerender_captions(video) -> bool:
+    """Re-assemble a finished video with the current subtitle style, reusing its clips and voice."""
+    with transaction.atomic():
+        video = Video.objects.select_for_update().get(pk=video.pk)
+        ready = (video.voiceover_ready and video.scenes.exists()
+                 and not video.scenes.exclude(status=Scene.Status.READY).exists())
+        if not ready or video.status not in (S.AWAITING_APPROVAL, S.FAILED):
+            return False
+        video.status, video.error = S.ASSEMBLING, ""
+        video.save(update_fields=["status", "error", "updated_at"])
+        transaction.on_commit(lambda: assemble_video.delay(video.pk))
+    return True
 
 
 def resume(video):

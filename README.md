@@ -214,6 +214,17 @@ ElevenLabs about $0.05, Claude about $0.05-0.15. Roughly **$1.30-1.60 per skit**
 *Draw a first frame for each scene* saves the keyframe cost but characters drift more.
 Check Google's current Veo prices and set `Veo $ per second` under API keys → Cost estimates.
 
+## Subtitle style
+
+Settings → **Subtitles** sets how the burned-in captions look: font, size, colours, the colour of
+the word being spoken, outline, shadow, a background box, height from the bottom, side margins,
+words at a time and capitals. The preview on the right updates as you drag, over a clip from your
+latest video, in English, Hinglish or Hindi sample text. **Exact preview** draws one frame with the
+same engine (FFmpeg + libass) that renders your videos, so you can check it before saving.
+
+New videos use the saved style. To restyle a video that's already made, open it on the review page
+and press **Re-render captions**: the clips and voice are reused, so it costs nothing.
+
 ## Day to day
 - **Schedule**: Settings → Channel, voice & schedule (default Mon/Wed/Fri at 9 AM IST). Untick
   *Make videos on schedule* to pause.

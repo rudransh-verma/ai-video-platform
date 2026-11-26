@@ -40,6 +40,14 @@
     </form>
     {% endif %}
 
+    {% if can_rerender %}
+    <form class="card" method="post" action="{% url 'review-action' video.pk %}">{% csrf_token %}
+      <p class="muted">Changed the look of the subtitles on <a href="{% url 'settings' %}?tab=subtitles">Settings → Subtitles</a>?
+        Apply it to this video. The clips and voice are reused, so it costs nothing.</p>
+      <button name="action" value="rerender">Re-render captions</button>
+    </form>
+    {% endif %}
+
     {% if can_resume %}
     <form class="card" method="post" action="{% url 'review-action' video.pk %}">{% csrf_token %}
       <p class="muted">This video stopped. If you raised the budget cap on the Settings page, resume it here.</p>

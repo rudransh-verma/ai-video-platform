@@ -77,6 +77,8 @@ class ChannelConfig(models.Model):
                                      help_text="How the characters talk.")
     skit_audio = models.CharField(max_length=20, choices=SkitAudio.choices, default=SkitAudio.ELEVENLABS)
     caption_script = models.CharField(max_length=20, choices=CaptionScript.choices, default=CaptionScript.HINGLISH)
+    caption_style = models.JSONField(default=dict, blank=True,
+                                     help_text="Subtitle look, edited on Settings → Subtitles.")
     skit_keyframes = models.BooleanField(
         default=True, help_text="Draw each scene's first frame with your character in it before animating "
                                 "(more consistent; about $0.04 per scene). Off = every scene starts from the reference image.")

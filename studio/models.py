@@ -160,7 +160,7 @@ class Video(models.Model):
         from studio.services import storage
 
         try:
-            return storage.public_url(self.final_key)
+            return storage.playback_url(self.final_key)
         except Exception:  # noqa: BLE001
             return self.final_url
 

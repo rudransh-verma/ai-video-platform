@@ -57,7 +57,7 @@ def test_make_video_button(config, claude, http, staff, web_only):
 
 
 def test_local_video_is_playable_from_review_page(config, claude, http, staff, web_only, settings):
-    settings.PUBLIC_BASE_URL = ""
+    settings.PUBLIC_BASE_URL = "https://your-app.up.railway.app"  # placeholder left in .env
     video = Video.objects.get(pk=tasks.scheduled_create_video())
     # Older rows stored a file:// URL; the page must not use it.
     Video.objects.filter(pk=video.pk).update(final_url="file:///app/media/old.mp4")

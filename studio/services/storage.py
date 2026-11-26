@@ -60,6 +60,14 @@ def public_url(key: str) -> str:
     )
 
 
+def playback_url(key: str) -> str:
+    """URL for the browser on the review page. Local files are always served relative to the page
+    itself, so a wrong or placeholder PUBLIC_BASE_URL can't break playback."""
+    if cfg.STORAGE_BACKEND == "local":
+        return f"/media/{key}"
+    return public_url(key)
+
+
 def list_keys(prefix: str) -> list[str]:
     if cfg.STORAGE_BACKEND == "local":
         base = Path(settings.MEDIA_ROOT) / prefix

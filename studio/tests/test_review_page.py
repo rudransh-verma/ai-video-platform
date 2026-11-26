@@ -54,3 +54,26 @@ def test_make_video_button(config, claude, http, staff, web_only):
     resp = staff.post("/review/new/")
     assert resp.status_code == 302
     assert Video.objects.count() == 1
+
+
+def test_local_video_is_playable_from_review_page(config, claude, http, staff, web_only, settings):
+    settings.PUBLIC_BASE_URL = ""
+    video = Video.objects.get(pk=tasks.scheduled_create_video())
+    # Older rows stored a file:// URL; the page must not use it.
+    Video.objects.filter(pk=video.pk).update(final_url="file:///app/media/old.mp4")
+    page = staff.get(f"/review/{video.pk}/").content.decode()
+    src = f"/media/{video.final_key}"
+    assert f'src="{src}"' in page
+
+    full = staff.get(src)
+    assert full.status_code == 200 and full["Content-Type"] == "video/mp4" and full["Accept-Ranges"] == "bytes"
+    size = int(full["Content-Length"])
+    part = staff.get(src, HTTP_RANGE="bytes=0-99")
+    assert part.status_code == 206 and len(part.content) == 100
+    assert part["Content-Range"] == f"bytes 0-99/{size}"
+    assert staff.get("/media/../config/settings.py").status_code == 404
+
+
+def test_media_route_disabled_with_s3(config, staff, settings):
+    settings.STORAGE_BACKEND = "s3"
+    assert staff.get("/media/final/1-r1.mp4").status_code == 404

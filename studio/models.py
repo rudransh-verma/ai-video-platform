@@ -135,6 +135,18 @@ class Video(models.Model):
     def spent_usd(self):
         return self.costs.aggregate(t=Sum("amount_usd"))["t"] or Decimal("0")
 
+    @property
+    def playback_url(self):
+        """URL for watching the final video, built fresh (presigned links expire, hosts change)."""
+        if not self.final_key:
+            return self.final_url
+        from studio.services import storage
+
+        try:
+            return storage.public_url(self.final_key)
+        except Exception:  # noqa: BLE001
+            return self.final_url
+
     def full_caption(self, config=None):
         config = config or ChannelConfig.get()
         tags = list(self.hashtags or [])

@@ -12,5 +12,6 @@ urlpatterns = [
     path("review/<int:pk>/action/", review.review_action, name="review-action"),
     path("admin/", admin.site.urls),
     path("health/", views.health, name="health"),
+    path("media/<path:path>", views.media_file, name="media-file"),
     path("telegram/webhook/<str:secret>/", views.telegram_webhook, name="telegram-webhook"),
 ]

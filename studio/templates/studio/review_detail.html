@@ -4,8 +4,8 @@
 <p><a href="{% url 'review-list' %}">← All videos</a></p>
 <div class="grid">
   <div>
-    {% if video.final_url %}
-      <video src="{{ video.final_url }}" controls playsinline preload="metadata"></video>
+    {% if video.final_key or video.final_url %}
+      <video src="{{ video.playback_url }}" controls playsinline preload="metadata"></video>
     {% else %}
       <div class="card muted">The video isn't ready yet ({{ video.get_status_display }}).</div>
     {% endif %}

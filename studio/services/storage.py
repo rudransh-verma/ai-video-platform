@@ -51,7 +51,8 @@ def public_url(key: str) -> str:
     if settings.STORAGE_PUBLIC_BASE_URL:
         return f"{settings.STORAGE_PUBLIC_BASE_URL}/{key}"
     if settings.STORAGE_BACKEND == "local":
-        return f"file://{_local_path(key)}"
+        # Served by the app itself (studio.views.media_file). Relative when PUBLIC_BASE_URL is unset.
+        return f"{settings.PUBLIC_BASE_URL}/media/{key}"
     # Fallback: a presigned URL valid for 7 days (works for Instagram and Telegram fetching).
     return _s3().generate_presigned_url(
         "get_object", Params={"Bucket": settings.S3_BUCKET, "Key": key}, ExpiresIn=7 * 24 * 3600
